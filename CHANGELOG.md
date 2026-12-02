@@ -19,3 +19,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - The game's calls as play commands in `riverrun play`: `:start` and `:bind`, with `--call` on the command line.
 - The manual's chapter on quests, [docs/manual/10-quests.md](docs/manual/10-quests.md), every block held by the
   test step.
+
+### Changed
+
+- preflight is a development dependency alone, where `.dependencies` listed it too: a game that depends on cairn
+  no longer fetches preflight and its tools.
+- The block's property over any bytes runs under shakedown's `check`, where it ran on `std.testing.fuzz`: a failure
+  shrinks to a tape that replays it.
