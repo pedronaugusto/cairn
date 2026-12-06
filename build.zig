@@ -322,7 +322,7 @@ fn storyTests(b: *std.Build, package: *std.Build.Dependency, filters: []const []
 
 /// cairn and its compiler side again, in the mode a benchmark builds in: an imported module keeps its own mode,
 /// so a ReleaseFast benchmark over the Debug module would time the Debug module. `b` is the development build.
-fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const std.Build.Module.Import {
+fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const package = b.dependency("cairn", .{ .target = target, .optimize = optimize });
     const p = package.builder;
     const river = p.dependency("riverrun", .{ .target = target, .optimize = optimize });
@@ -334,7 +334,7 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     }) catch @panic("OOM");
 }
 
-fn imports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const std.Build.Module.Import {
+fn imports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const aegis = b.dependency("aegis", .{ .target = target, .optimize = optimize });
     const river = b.dependency("riverrun", .{ .target = target, .optimize = optimize });
     return b.allocator.dupe(std.Build.Module.Import, &.{

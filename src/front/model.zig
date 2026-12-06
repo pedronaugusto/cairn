@@ -144,7 +144,7 @@ const Explorer = struct {
     fn result(e: *Explorer, arena: std.mem.Allocator) error{OutOfMemory}!Result {
         const n = e.states.items.len;
         // which states can still come to an ending: the ended, then whatever moves to one, until nothing more
-        var ends: std.DynamicBitSetUnmanaged = try .initEmpty(e.gpa, n);
+        var ends: std.bit_set.Dynamic = try .initEmpty(e.gpa, n);
         defer ends.deinit(e.gpa);
         for (e.states.items, 0..) |s, i| if (s.ended) ends.set(i);
         var more = true;
