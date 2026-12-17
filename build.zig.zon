@@ -10,8 +10,8 @@
             .hash = "aegis-0.2.4-rsxouoquDQApwYDuGdd2YyEeTeNp6CnJoOZKdVCfc3jt",
         },
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun#ebb07467d87be88e922d973f53783552233ee5f8",
-            .hash = "riverrun-0.0.0-6jhPc57iFABzTKSENrIOudJw_axaWYswM8w8LMxaFgda",
+            .url = "git+https://github.com/pedronaugusto/riverrun#b1dd7ef1fedbe99da65b7802060f46db5d9ff239",
+            .hash = "riverrun-0.0.0-6jhPc1zsFAA5x4Cs6ZSKJNzWYXIIALDUA5NVxyxtihe7",
         },
     },
     .dev_dependencies = .{
