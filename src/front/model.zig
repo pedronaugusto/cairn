@@ -46,7 +46,7 @@ const State = struct {
 const Key = struct { facts: u64, stages: [4]u64 };
 
 fn keyOf(s: State) Key {
-    return .{ .facts = s.facts, .stages = s.stages.masks };
+    return .{ .facts = s.facts, .stages = @bitCast(s.stages.masks) }; // the same 256 bits on every target, whatever a mask's width
 }
 
 /// Explores `m` from the story's start, every atom false; lists on `arena`, the exploration on `gpa`.
