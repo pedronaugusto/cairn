@@ -5,6 +5,7 @@
 //! riverrun, cairn's and the stories' are one.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun");
 const cairn = @import("cairn");
 
@@ -117,33 +118,33 @@ test "WAKE: the stranger is named, from the letter and his hands" {
     const i: cairn.Instance = .{ .quest = q };
     // he starts himself, once the host has said who he is
     var unbound: [4]cairn.QuestId = undefined;
-    try std.testing.expectEqual(@as(usize, 1), g.quests.unbound(&unbound).len);
+    try expect.equal(@as(usize, 1), g.quests.unbound(&unbound).len);
     try g.quests.bind(q, &.{.{ .ref = 41 }});
     try g.step();
-    try std.testing.expectEqual(cairn.Status.idle, g.quests.status(i));
+    try expect.equal(cairn.Status.idle, g.quests.status(i));
     try g.memory.set(g.fact("met"), .{ .boolean = true });
     try g.step();
-    try std.testing.expectEqual(cairn.Status.active, g.quests.status(i));
-    try std.testing.expectEqual(@as(usize, 1), g.said(.started));
-    try std.testing.expectEqual(g.stage("the_stranger", "noticed"), g.quests.current(i).?);
+    try expect.equal(cairn.Status.active, g.quests.status(i));
+    try expect.equal(@as(usize, 1), g.said(.started));
+    try expect.equal(g.stage("the_stranger", "noticed"), g.quests.current(i).?);
     var names: [8][]const u8 = undefined;
     try std.testing.expectEqualStrings("spawn_stranger", g.activeNames(&names)[0]);
     // the letter: the objective is reached, and its key replaces the noticed stage's
     try g.add("found", 0);
     try g.step();
     try std.testing.expect(g.quests.reached(i, g.stage("the_stranger", "the_letter")));
-    try std.testing.expectEqual(@as(usize, 1), g.said(.deactivated));
+    try expect.equal(@as(usize, 1), g.said(.deactivated));
     try std.testing.expectEqualStrings("pin_letter", g.activeNames(&names)[0]);
     // his hands, and in the same step the name, which the hands and the letter reach together
     try g.add("said", 1);
     try g.step();
-    try std.testing.expectEqual(cairn.Status.done, g.quests.status(i));
-    try std.testing.expectEqual(@as(usize, 0), g.quests.activeSet().len);
+    try expect.equal(cairn.Status.done, g.quests.status(i));
+    try expect.equal(@as(usize, 0), g.quests.activeSet().len);
     try std.testing.expect(g.memory.get(g.fact("carried")).set_of.isSet(0));
     // the journal says what was found, in the order written, the stranger named
     var entries: [8]cairn.Entry = undefined;
     const journal = g.quests.journal(i, &entries);
-    try std.testing.expectEqual(@as(usize, 4), journal.len);
+    try expect.equal(@as(usize, 4), journal.len);
     const named = g.stage("the_stranger", "named");
     var texts: [4]story_.TextId = undefined;
     const said = try g.quests.say(&g.words, i, named, g.quests.lines(q, named, &texts)[0], .{});
@@ -169,8 +170,8 @@ test "WAKE: he is gone at dawn, and it was late long before" {
     try std.testing.expect(g.quests.reached(i, g.stage("the_stranger", "late")));
     try g.memory.set(g.fact("hour"), .{ .int = 6 });
     try g.step();
-    try std.testing.expectEqual(cairn.Status.failed, g.quests.status(i));
-    try std.testing.expectEqual(@as(usize, 1), g.said(.ended));
+    try expect.equal(cairn.Status.failed, g.quests.status(i));
+    try expect.equal(@as(usize, 1), g.said(.ended));
     for (g.last) |e| if (e.what == .ended) try std.testing.expect(e.what.ended.failed);
 }
 
@@ -186,24 +187,24 @@ test "a quest-giver killed fails every quest he gave, and a quest that says othe
     const debt = try g.quests.start(g.quest("debt"), &.{hilde});
     const letter = try g.quests.start(g.quest("letter"), &.{});
     try g.step();
-    try std.testing.expectEqual(@as(usize, 4), g.said(.started));
+    try expect.equal(@as(usize, 4), g.said(.started));
     var names: [8][]const u8 = undefined;
     try std.testing.expectEqualStrings("open_gate", g.activeNames(&names)[0]);
     // the pelts are counted by the game: until it bumps their stamp, nothing wakes
     g.world.pelts = 10;
     try g.step();
-    try std.testing.expectEqual(cairn.Status.active, g.quests.status(pelts));
+    try expect.equal(cairn.Status.active, g.quests.status(pelts));
     try g.quests.bump("stock", &.{.{ .ref = 7 }});
     try g.step();
-    try std.testing.expectEqual(cairn.Status.done, g.quests.status(pelts));
+    try expect.equal(cairn.Status.done, g.quests.status(pelts));
     // Hilde dies: what she gave fails, the debt she was owed is settled by it, and the rest go on
     try g.memory.setKey(g.fact("dead"), 42, .{ .boolean = true });
     try g.step();
-    try std.testing.expectEqual(cairn.Status.failed, g.quests.status(ring));
-    try std.testing.expectEqual(cairn.Status.done, g.quests.status(debt));
-    try std.testing.expectEqual(g.stage("debt", "abandoned"), g.quests.current(debt).?);
-    try std.testing.expectEqual(cairn.Status.active, g.quests.status(letter));
-    try std.testing.expectEqual(@as(usize, 0), g.quests.activeSet().len);
+    try expect.equal(cairn.Status.failed, g.quests.status(ring));
+    try expect.equal(cairn.Status.done, g.quests.status(debt));
+    try expect.equal(g.stage("debt", "abandoned"), g.quests.current(debt).?);
+    try expect.equal(cairn.Status.active, g.quests.status(letter));
+    try expect.equal(@as(usize, 0), g.quests.activeSet().len);
     // the shared stage's words name the quest's own giver
     const abandoned = g.stage("ring", "abandoned");
     var texts: [2]story_.TextId = undefined;
@@ -222,10 +223,10 @@ test "order matters: told before he found out is trusted, after is betrayed" {
         const first, const second = if (told_first) .{ "told_her", "he_found_out" } else .{ "he_found_out", "told_her" };
         try g.memory.set(g.fact(first), .{ .boolean = true });
         try g.step();
-        try std.testing.expectEqual(cairn.Status.active, g.quests.status(i));
+        try expect.equal(cairn.Status.active, g.quests.status(i));
         try g.memory.set(g.fact(second), .{ .boolean = true });
         try g.step();
-        try std.testing.expectEqual(if (told_first) cairn.Status.done else cairn.Status.failed, g.quests.status(i));
+        try expect.equal(if (told_first) cairn.Status.done else cairn.Status.failed, g.quests.status(i));
     }
 }
 
@@ -254,10 +255,10 @@ test "a board of bounties: each instance its own target, claimed or expired alon
     const q = g.quest("bounty");
     var board: [3]cairn.Instance = undefined;
     for (&board, [_]u64{ 41, 42, 43 }) |*b, target| b.* = try g.quests.start(q, &.{.{ .ref = target }});
-    try std.testing.expectEqual(@as(u64, 2), board[1].key);
+    try expect.equal(@as(u64, 2), board[1].key);
     try g.step();
-    try std.testing.expectEqual(@as(usize, 3), g.said(.started));
-    try std.testing.expectEqual(@as(usize, 3), g.quests.activeSet().len);
+    try expect.equal(@as(usize, 3), g.said(.started));
+    try expect.equal(@as(usize, 3), g.quests.activeSet().len);
     // the player follows the second: its own fact, written for it alone
     try g.memory.setKey(g.fact("bounty.tracked"), board[1].key, .{ .boolean = true });
     try g.step();
@@ -267,15 +268,15 @@ test "a board of bounties: each instance its own target, claimed or expired alon
     try g.memory.setKey(g.fact("dead"), 42, .{ .boolean = true });
     try g.step();
     try std.testing.expect(g.quests.watch.evaluated.items.len <= 2);
-    try std.testing.expectEqual(cairn.Status.done, g.quests.status(board[1]));
-    try std.testing.expectEqual(@as(i64, 50), g.memory.get(g.fact("gold")).int);
+    try expect.equal(cairn.Status.done, g.quests.status(board[1]));
+    try expect.equal(@as(i64, 50), g.memory.get(g.fact("gold")).int);
     // four days on, the others expire, each in its clock's heap
     try g.memory.set(g.fact("day"), .{ .int = 4 });
     try g.step();
-    try std.testing.expectEqual(cairn.Status.failed, g.quests.status(board[0]));
-    try std.testing.expectEqual(cairn.Status.failed, g.quests.status(board[2]));
-    try std.testing.expectEqual(@as(usize, 0), g.quests.activeSet().len);
-    try std.testing.expectEqual(@as(u64, 3), g.quests.started(q));
+    try expect.equal(cairn.Status.failed, g.quests.status(board[0]));
+    try expect.equal(cairn.Status.failed, g.quests.status(board[2]));
+    try expect.equal(@as(usize, 0), g.quests.activeSet().len);
+    try expect.equal(@as(u64, 3), g.quests.started(q));
 }
 
 test "a board of bounties saved and restored: the active set comes back from the facts" {
@@ -298,10 +299,10 @@ test "a board of bounties saved and restored: the active set comes back from the
     defer arena.deinit();
     _ = try facts.snapshot.read(&h.memory, arena.allocator(), world, h.story.hash(), out.written());
     try h.quests.restored();
-    try std.testing.expectEqual(@as(usize, 2), h.quests.activeSet().len);
-    try std.testing.expectEqual(cairn.Status.active, h.quests.status(second));
+    try expect.equal(@as(usize, 2), h.quests.activeSet().len);
+    try expect.equal(cairn.Status.active, h.quests.status(second));
     try h.memory.setKey(h.fact("dead"), 42, .{ .boolean = true });
     try h.step();
-    try std.testing.expectEqual(cairn.Status.done, h.quests.status(second));
-    try std.testing.expectEqual(@as(usize, 1), h.quests.activeSet().len);
+    try expect.equal(cairn.Status.done, h.quests.status(second));
+    try expect.equal(@as(usize, 1), h.quests.activeSet().len);
 }

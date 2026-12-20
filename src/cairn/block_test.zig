@@ -6,6 +6,7 @@ const shakedown = @import("shakedown");
 const block = @import("block.zig");
 
 const testing = std.testing;
+const expect = @import("shakedown").expect;
 
 fn clamp(comptime T: type, items: []const T, max: usize) []const T {
     return if (items.len > max) items[0..max] else items;
@@ -85,7 +86,7 @@ test "any plan written reads back as itself" {
             const p = try plan(case.source, a);
             const bytes = try block.write(a, p);
             const back = try block.read(a, bytes);
-            try testing.expectEqualDeep(p, back);
+            try expect.equalDeep(p, back);
         }
     }.one, .{
         .cases = 2000,
@@ -110,8 +111,8 @@ test "any bytes read to a plan or Malformed, and a block reads whole or not at a
                 error.OutOfMemory => return err,
             };
             const longer = try std.mem.concat(a, u8, &.{ bytes, "\x00" });
-            try testing.expectError(error.Malformed, block.read(a, longer));
-            if (bytes.len > 0) try testing.expectError(error.Malformed, block.read(a, bytes[0 .. bytes.len - 1]));
+            try expect.failure(error.Malformed, block.read(a, longer));
+            if (bytes.len > 0) try expect.failure(error.Malformed, block.read(a, bytes[0 .. bytes.len - 1]));
         }
     }.one, .{ .cases = 3000, .seed = 0xca2 });
 }

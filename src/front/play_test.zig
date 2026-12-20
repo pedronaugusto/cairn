@@ -5,6 +5,7 @@
 //! the effect that met it; a stage a quest inherits is told as the quest's.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 const tools = @import("riverrun-tools");
 const shakedown = @import("shakedown");
@@ -217,7 +218,7 @@ test "an error in a stage's effects is placed at the effect that met it, the Nth
             const t: tools.transcript.Transcript = .{ .play = &p, .files = m.files, .where = &compiled.where };
             var told: std.Io.Writer.Allocating = .init(a);
             const ending = try tools.script.run(gpa, &told.writer, &t, &p, &.{.{ .text = ":set met = true" }});
-            try std.testing.expectEqual(tools.script.Ending.stopped, ending);
+            try expect.equal(tools.script.Ending.stopped, ending);
             const expected = try a.print("q.river:{d}:{d}-{d}:{d}: error:", .{ want[0], want[1], want[0], want[1] + 10 });
             std.testing.expect(std.mem.find(u8, told.written(), expected) != null) catch |e| {
                 std.debug.print("--- story\n{s}\n--- want {s}\n--- got\n{s}", .{ text.items, expected, told.written() });

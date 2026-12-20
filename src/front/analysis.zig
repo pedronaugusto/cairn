@@ -18,6 +18,7 @@
 //! states) a quest is left unknown.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 
 const check = riverrun.check;
@@ -294,7 +295,7 @@ test "a formula over a quest's atoms holds as its condition would" {
     const f: Formula = &.{ .{ .atom = 0 }, .{ .atom = 1 }, .not, .both };
     try std.testing.expect(holds(f, 0b01));
     try std.testing.expect(!holds(f, 0b11));
-    try std.testing.expectEqual(@as(u64, 0b11), reads(f));
+    try expect.equal(@as(u64, 0b11), reads(f));
     const atoms = [_]Atom{ .{ .flag = .fromRaw(0) }, .{ .flag = .fromRaw(1) } };
     const g: Formula = &.{ .{ .atom = 1 }, .{ .atom = 0 }, .both };
     try std.testing.expect(together(&atoms, f, g) == .no);

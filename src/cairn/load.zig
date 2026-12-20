@@ -4,6 +4,7 @@
 //! once, so a step never asks.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun");
 const block = @import("block.zig");
 
@@ -128,7 +129,7 @@ test "a block that names what its story does not have is refused by name" {
     defer fine.deinit(gpa);
     const s: story.Story = try .init(fine.graph, .{});
     const loaded = try load(arena.allocator(), &s);
-    try std.testing.expectEqual(@as(usize, 2), loaded.plan.quests[0].stages.len);
+    try expect.equal(@as(usize, 2), loaded.plan.quests[0].stages.len);
     const Damage = struct {
         var stages: [2]block.Stage = undefined;
         var quests: [1]block.Quest = undefined;
@@ -150,6 +151,6 @@ test "a block that names what its story does not have is refused by name" {
         var bad = try testing.build(gpa, damage);
         defer bad.deinit(gpa);
         const b: story.Story = try .init(bad.graph, .{});
-        try std.testing.expectError(error.NotThisStory, load(arena.allocator(), &b));
+        try expect.failure(error.NotThisStory, load(arena.allocator(), &b));
     }
 }

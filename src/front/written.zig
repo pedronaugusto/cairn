@@ -20,6 +20,7 @@
 //!       [fails]
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 const cairn = @import("cairn");
 
@@ -274,11 +275,11 @@ test "a part's kind is its one mark" {
         \\= c
     );
     const q = &f.sections[0];
-    try std.testing.expectEqual(@as(?Kind, .stage), kindOf(&q.subsections[0]));
-    try std.testing.expectEqual(@as(?Kind, null), kindOf(&q.subsections[1]));
-    try std.testing.expectEqual(@as(?Kind, null), kindOf(&q.subsections[2]));
+    try expect.equal(@as(?Kind, .stage), kindOf(&q.subsections[0]));
+    try expect.equal(@as(?Kind, null), kindOf(&q.subsections[1]));
+    try expect.equal(@as(?Kind, null), kindOf(&q.subsections[2]));
     try std.testing.expect(repeats(q) and !startsItself(q));
     const calls = try builtinCalls(arena.allocator(), q);
-    try std.testing.expectEqual(@as(usize, 2), calls.len);
+    try expect.equal(@as(usize, 2), calls.len);
     try std.testing.expectEqualStrings("@before.a.b", try recordName(arena.allocator(), calls[1]));
 }

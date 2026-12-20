@@ -16,6 +16,7 @@
 //! does (its effects) is emitted, never applied, and seen at the next step.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 const riverrun = @import("riverrun");
 const block = @import("block.zig");
@@ -814,22 +815,22 @@ test "a quest that starts itself is reached as its facts change, and ends at its
     var q: Quests = try .init(gpa, &s, memory.store(), &run.Host.none, &owners, .{});
     defer q.deinit();
     const i: Instance = .{ .quest = q.questNamed("q").? };
-    try std.testing.expectEqual(@as(usize, 0), (try q.step()).events.len);
+    try expect.equal(@as(usize, 0), (try q.step()).events.len);
     try memory.set(s.factNamed("met").?, .{ .boolean = true });
     const first = try q.step();
     try std.testing.expect(first.events[0].what == .started);
-    try std.testing.expectEqual(q.stageNamed(i.quest, "noticed").?, q.current(i).?);
+    try expect.equal(q.stageNamed(i.quest, "noticed").?, q.current(i).?);
     // what a stage does is emitted, never applied
     try memory.set(s.factNamed("told").?, .{ .boolean = true });
     const last = try q.step();
-    try std.testing.expectEqual(Status.done, q.status(i));
-    try std.testing.expectEqual(@as(usize, 1), last.events[0].what.reached.effects.len);
-    try std.testing.expectEqual(@as(i64, 0), memory.get(s.factNamed("gold").?).int);
+    try expect.equal(Status.done, q.status(i));
+    try expect.equal(@as(usize, 1), last.events[0].what.reached.effects.len);
+    try expect.equal(@as(i64, 0), memory.get(s.factNamed("gold").?).int);
     var entries: [4]Entry = undefined;
-    try std.testing.expectEqual(@as(usize, 2), q.journal(i, &entries).len);
+    try expect.equal(@as(usize, 2), q.journal(i, &entries).len);
     // a quest that ran once is not started again
-    try std.testing.expectError(error.AlreadyStarted, q.start(i.quest, &.{}));
-    try std.testing.expectError(error.WrongRoles, q.start(i.quest, &.{.{ .int = 1 }}));
+    try expect.failure(error.AlreadyStarted, q.start(i.quest, &.{}));
+    try expect.failure(error.WrongRoles, q.start(i.quest, &.{.{ .int = 1 }}));
 }
 
 test "the quests are what the facts say, however they came to say it" {
@@ -848,10 +849,10 @@ test "the quests are what the facts say, however they came to say it" {
     var q: Quests = try .init(gpa, &s, memory.store(), &run.Host.none, &owners, .{});
     defer q.deinit();
     const i: Instance = .{ .quest = q.questNamed("q").? };
-    try std.testing.expectEqual(Status.active, q.status(i));
-    try std.testing.expectEqual(q.stageNamed(i.quest, "noticed").?, q.current(i).?);
+    try expect.equal(Status.active, q.status(i));
+    try expect.equal(q.stageNamed(i.quest, "noticed").?, q.current(i).?);
     _ = try q.step();
     try memory.set(s.factNamed("told").?, .{ .boolean = true });
     _ = try q.step();
-    try std.testing.expectEqual(Status.done, q.status(i));
+    try expect.equal(Status.done, q.status(i));
 }

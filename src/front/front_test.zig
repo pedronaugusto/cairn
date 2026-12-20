@@ -4,6 +4,7 @@
 //! loaded and run, to what only running shows.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 const runtime = @import("riverrun");
 const cairn = @import("cairn");
@@ -367,7 +368,7 @@ test "a quest names at most max_keys keys in its stages' `active` and `keeps`, e
     // k30 to k39 are named twice: 64 keys in all, which a quest may name
     var fits = try buildWith(riverrun.join(ManyKeys), try twoStages(arena.allocator(), 63));
     defer fits.deinit();
-    try std.testing.expectEqual(@as(usize, 0), fits.diags.errors());
+    try expect.equal(@as(usize, 0), fits.diags.errors());
     var over = try buildWith(riverrun.join(ManyKeys), try twoStages(arena.allocator(), 64));
     defer over.deinit();
     try over.only(.err, 6, 3, std.fmt.comptimePrint("`q` names more than {d} keys in its stages' `active` and `keeps`", .{block.max_keys}));
@@ -451,7 +452,7 @@ test "a quest that can get stuck is refused, with the way there" {
         \\  -> end
     );
     defer fixed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), fixed.diags.list.items.len);
+    try expect.equal(@as(usize, 0), fixed.diags.list.items.len);
 }
 
 test "a sum in a condition is an atom free to be either: nothing is decided from it, and the rest still is" {
@@ -475,7 +476,7 @@ test "a sum in a condition is an atom free to be either: nothing is decided from
         \\  -> end
     );
     defer b.deinit();
-    try std.testing.expectEqual(@as(usize, 0), b.diags.errors());
+    try expect.equal(@as(usize, 0), b.diags.errors());
     // what does not depend on the sum is still decided: once `dead` holds, the only outcome cannot be
     var stuck = try build(
         \\facts:
@@ -516,7 +517,7 @@ test "a stage nothing can reach is said, and a quest that never ends" {
     defer b.deinit();
     try b.has(.warning, 3, 4, "`q` has no outcome and no failure, so it never ends");
     try b.has(.warning, 6, 3, "`bright` can never be reached: nothing the story does makes its condition hold");
-    try std.testing.expectEqual(@as(usize, 0), b.diags.errors());
+    try expect.equal(@as(usize, 0), b.diags.errors());
 }
 
 test "live stages that read each other round are refused" {
@@ -645,13 +646,13 @@ test "a live stage follows its condition, and the current stage falls back when 
     const i = p.quest("cellar");
     try p.set("lamp", .{ .boolean = true });
     _ = try p.quests.step();
-    try std.testing.expectEqual(p.stage("cellar", "carrying"), p.quests.current(i).?);
-    try std.testing.expectEqual(@as(usize, 1), p.quests.activeSet().len);
+    try expect.equal(p.stage("cellar", "carrying"), p.quests.current(i).?);
+    try expect.equal(@as(usize, 1), p.quests.activeSet().len);
     try p.set("lamp", .{ .boolean = false });
     const s = try p.quests.step();
     try std.testing.expect(s.events[0].what == .left);
-    try std.testing.expectEqual(p.stage("cellar", "entered"), p.quests.current(i).?);
-    try std.testing.expectEqual(@as(usize, 0), p.quests.activeSet().len);
+    try expect.equal(p.stage("cellar", "entered"), p.quests.current(i).?);
+    try expect.equal(@as(usize, 0), p.quests.activeSet().len);
     try p.set("lamp", .{ .boolean = true });
     _ = try p.quests.step();
     try std.testing.expect(p.quests.reached(i, p.stage("cellar", "carrying")));
@@ -678,9 +679,9 @@ test "a builtin read in an int's amount is kept as one read in a condition" {
     _ = try p.quests.step();
     try p.set("day", .{ .int = 3 });
     const s = try p.quests.step();
-    try std.testing.expectEqual(@as(usize, 1), s.events.len);
+    try expect.equal(@as(usize, 1), s.events.len);
     const effects = s.events[0].what.reached.effects;
-    try std.testing.expectEqual(@as(i64, 4), effects[0].change.by);
+    try expect.equal(@as(i64, 4), effects[0].change.by);
 }
 
 test "two endings reached in one step, where the checker could not tell, are a named error" {
@@ -696,7 +697,7 @@ test "two endings reached in one step, where the checker could not tell, are a n
     , .{});
     defer p.deinit();
     try p.set("hour", .{ .int = 9 });
-    try std.testing.expectError(error.TwoEndings, p.quests.step());
+    try expect.failure(error.TwoEndings, p.quests.step());
 }
 
 test "a step reaches stages to a fixed point, bounded by a named error" {
@@ -709,7 +710,7 @@ test "a step reaches stages to a fixed point, bounded by a named error" {
     try p.init(text.written(), .{});
     defer p.deinit();
     try p.set("go", .{ .boolean = true });
-    try std.testing.expectError(error.NoFixedPoint, p.quests.step());
+    try expect.failure(error.NoFixedPoint, p.quests.step());
 }
 
 test "a budget changes when stages are reached, never what" {
@@ -754,13 +755,13 @@ test "a stage keeps its keys from it until the quest ends" {
     _ = try p.quests.step();
     try p.set("told", .{ .boolean = true });
     _ = try p.quests.step();
-    try std.testing.expectEqual(@as(usize, 2), p.quests.activeSet().len);
+    try expect.equal(@as(usize, 2), p.quests.activeSet().len);
     try p.set("done", .{ .boolean = true });
     const s = try p.quests.step();
     var gone: usize = 0;
     for (s.events) |e| gone += @intFromBool(e.what == .deactivated);
-    try std.testing.expectEqual(@as(usize, 2), gone);
-    try std.testing.expectEqual(@as(usize, 0), p.quests.activeSet().len);
+    try expect.equal(@as(usize, 2), gone);
+    try expect.equal(@as(usize, 0), p.quests.activeSet().len);
 }
 
 const before_patch =
@@ -799,7 +800,7 @@ test "a save survives a patch: a stage whose condition now holds is reached at t
     defer old.deinit();
     try old.set("met", .{ .boolean = true });
     _ = try old.quests.step();
-    try std.testing.expectEqual(cairn.Status.active, old.quests.status(old.quest("q")));
+    try expect.equal(cairn.Status.active, old.quests.status(old.quest("q")));
     var saved: std.Io.Writer.Allocating = .init(gpa);
     defer saved.deinit();
     const life = old.memory.schema.scopeNamed("life").?;
@@ -812,9 +813,9 @@ test "a save survives a patch: a stage whose condition now holds is reached at t
     defer arena.deinit();
     _ = try facts.snapshot.read(&new.memory, arena.allocator(), new.memory.schema.scopeNamed("life").?, new.story.hash(), saved.written());
     try new.quests.restored();
-    try std.testing.expectEqual(cairn.Status.active, new.quests.status(new.quest("q")));
+    try expect.equal(cairn.Status.active, new.quests.status(new.quest("q")));
     _ = try new.quests.step();
-    try std.testing.expectEqual(cairn.Status.done, new.quests.status(new.quest("q")));
+    try expect.equal(cairn.Status.done, new.quests.status(new.quest("q")));
 }
 
 test "a quest that starts itself, restored before it started, still starts itself" {
@@ -832,7 +833,7 @@ test "a quest that starts itself, restored before it started, still starts itsel
     try p.quests.restored();
     try p.set("met", .{ .boolean = true });
     _ = try p.quests.step();
-    try std.testing.expectEqual(cairn.Status.done, p.quests.status(p.quest("q")));
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("q")));
 }
 
 test "the story's dependency index finds the stages that read a fact" {
@@ -848,7 +849,7 @@ test "the story's dependency index finds the stages that read a fact" {
     , .{});
     defer p.deinit();
     const readers = p.quests.readers(p.fact("met"));
-    try std.testing.expectEqual(@as(usize, 1), readers.len);
-    try std.testing.expectEqual(@as(u8, 0), readers[0].stage);
-    try std.testing.expectEqual(@as(u8, 1), p.quests.readers(p.fact("q.a"))[0].stage);
+    try expect.equal(@as(usize, 1), readers.len);
+    try expect.equal(@as(u8, 0), readers[0].stage);
+    try expect.equal(@as(u8, 1), p.quests.readers(p.fact("q.a"))[0].stage);
 }

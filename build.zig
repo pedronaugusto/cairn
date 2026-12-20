@@ -68,7 +68,10 @@ pub fn dev(b: *std.Build, tools: type) void {
     // The whole compiler's property: riverrun's tools put a story through all of it.
     front_tests.root_module.addImport("riverrun-tools", riverrun.tools(package.builder.dependency("riverrun", .{ .target = target, .optimize = optimize })) orelse return);
     test_step.dependOn(&b.addRunArtifact(front_tests).step);
-    test_step.dependOn(&b.addRunArtifact(storyTests(b, package, filters) orelse return).step);
+    const story_tests = storyTests(b, package, filters) orelse return;
+    // The story tests assert through shakedown.expect, in the development graph alone.
+    story_tests.root_module.addImport("shakedown", b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown"));
+    test_step.dependOn(&b.addRunArtifact(story_tests).step);
     docs(b, test_step) orelse return;
     manualTests(b, test_step) orelse return;
     tools.preflight.addCi(b, package.builder, .{

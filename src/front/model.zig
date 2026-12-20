@@ -6,6 +6,7 @@
 //! the way there; a stage reached in none can never be reached.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const analysis = @import("analysis.zig");
 
 const Atom = analysis.Atom;
@@ -197,8 +198,8 @@ test "a quest whose ending needs what the story can take away for good gets stuc
         .ends = &.{true},
     });
     try std.testing.expect(stuck.complete);
-    try std.testing.expectEqual(@as(usize, 1), stuck.stuck.?.len);
-    try std.testing.expectEqual(@as(u8, 0), stuck.stuck.?[0].atom);
+    try expect.equal(@as(usize, 1), stuck.stuck.?.len);
+    try expect.equal(@as(u8, 0), stuck.stuck.?[0].atom);
     // `done when { b }`: always reachable
     const fine = try explore(std.testing.allocator, arena.allocator(), .{
         .atoms = &atoms,
