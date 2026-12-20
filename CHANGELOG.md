@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - Quests written in `.river` files and run over riverrun's facts: stages, objectives, outcomes and failures,
