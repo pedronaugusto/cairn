@@ -24,7 +24,7 @@ is cairn's: [docs/manual/10-quests.md](docs/manual/10-quests.md).
 
 ## Install
 
-Requires Zig 0.17. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/cairn`. The runtime is the
+Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/cairn`. The runtime is the
 `cairn` module, on aegis and riverrun. A story's build lists `cairn.package` in its vocabulary and hands
 `cairn.compiler(dep)` to riverrun's `addStory` as the `cairn-compiler` package, both on the riverrun the build
 stands on.
