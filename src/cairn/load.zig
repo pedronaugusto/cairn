@@ -14,8 +14,8 @@ const facts = riverrun.facts;
 pub const Error = block.Error || error{
     /// The block is of another version than this cairn reads.
     WrongVersion,
-    /// The block names a fact, a section, a thing or a condition the story does not have, or a fact of the wrong
-    /// kind.
+    /// The block names a fact, a section, a thing or a condition the story does not have, a fact of the wrong
+    /// kind, or a stage or a role that is not the quest's that reads it.
     NotThisStory,
 };
 
@@ -48,9 +48,9 @@ pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
     const by_quest = try arena.alloc([]const u32, plan.quests.len);
     for (by_quest, calls) |*out, l| out.* = l.items;
     const also = try arena.alloc([]const []const Also, plan.quests.len);
-    for (also, plan.quests) |*out, q| {
+    for (also, plan.quests, 0..) |*out, q, i| {
         const stages = try arena.alloc([]const Also, q.stages.len);
-        for (stages, q.stages) |*o, st| o.* = try alsoOf(arena, s, plan, q, st);
+        for (stages, q.stages) |*o, st| o.* = try alsoOf(arena, s, plan, @intCast(i), st); // safe: at most max_quests
         out.* = stages;
     }
     return .{ .plan = plan, .also = also, .calls = by_quest };
@@ -82,7 +82,12 @@ fn quest(s: *const story.Story, q: block.Quest) Error!void {
         s.condition(.{ .start = st.when.start, .len = st.when.len }) catch return error.NotThisStory;
         for (st.active) |t| if (t >= s.len(.things)) return error.NotThisStory;
         for (st.keeps) |t| if (t >= s.len(.things)) return error.NotThisStory;
-        for (st.roles) |r| _ = try fact(s, r.fact, null, null);
+        // what a stage reads a role as takes the value the quest was given for it
+        for (st.roles) |r| {
+            const as = s.fact(try fact(s, r.fact, null, null));
+            const given = s.fact(.fromRaw(q.roles[r.role]));
+            if (as.kind != given.kind or !std.meta.eql(as.enumeration, given.enumeration) or !std.meta.eql(as.ref_kind, given.ref_kind)) return error.NotThisStory;
+        }
     }
 }
 
@@ -99,8 +104,9 @@ fn call(s: *const story.Story, plan: block.Plan, c: block.Call) Error!void {
 }
 
 // What a stage's condition's builtins read, each once: since's stage, record and fact (a clock waits in its heap
-// instead), before's latch.
-fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, q: block.Quest, st: block.Stage) Error![]const Also {
+// instead), before's latch. A stage's builtins are of its own quest's stages.
+fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, of: u32, st: block.Stage) Error![]const Also {
+    const q = plan.quests[of];
     var out: std.ArrayList(Also) = .empty;
     for (0..st.when.len) |k| {
         const t = s.term(st.when.start + @as(u32, @intCast(k))); // safe: below a u32 length
@@ -108,12 +114,16 @@ fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, q: 
         switch (plan.calls[t.arg]) {
             .none => {},
             .since => |x| {
+                if (x.quest != of) return error.NotThisStory;
                 try add(arena, &out, .{ .fact = .fromRaw(q.stages[x.stage].fact), .own = q.repeat });
                 try add(arena, &out, .{ .fact = .fromRaw(x.record), .own = q.repeat });
                 const f = s.fact(.fromRaw(x.fact));
                 if (f.role != .clock) try add(arena, &out, .{ .fact = .fromRaw(x.fact), .own = f.key != .none });
             },
-            .before => |x| try add(arena, &out, .{ .fact = .fromRaw(x.latch), .own = q.repeat }),
+            .before => |x| {
+                if (x.quest != of) return error.NotThisStory;
+                try add(arena, &out, .{ .fact = .fromRaw(x.latch), .own = q.repeat });
+            },
         }
     }
     return out.items;
@@ -154,6 +164,46 @@ test "a block that names what its story does not have is refused by name" {
     };
     for ([_]*const fn (*block.Plan) void{ Damage.condition, Damage.status }) |damage| {
         var bad = try testing.build(gpa, damage);
+        defer bad.deinit(gpa);
+        const b: story.Story = try .init(bad.graph, .{});
+        try expect.failure(error.NotThisStory, load(arena.allocator(), &b));
+    }
+}
+
+test "a stage reads its own quest's stages and roles, and a block that says otherwise is refused by name" {
+    const gpa = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var fine = try testing.pair(gpa, null);
+    defer fine.deinit(gpa);
+    const s: story.Story = try .init(fine.graph, .{});
+    const loaded = try load(arena.allocator(), &s);
+    try expect.equal(@as(usize, 3), loaded.also[0][1].len);
+    const Damage = struct {
+        var calls: [1]block.Call = undefined;
+        var roles: [1]block.RoleRead = undefined;
+        var stages: [2]block.Stage = undefined;
+        var quests: [2]block.Quest = undefined;
+        // the first quest's `since` counts from the third stage of the second
+        fn since(p: *block.Plan) void {
+            calls[0] = p.calls[0];
+            calls[0].since.quest = 1;
+            calls[0].since.stage = 2;
+            p.calls = &calls;
+        }
+        // a bool is read as the role that holds a person
+        fn role(p: *block.Plan) void {
+            @memcpy(&quests, p.quests);
+            @memcpy(&stages, p.quests[0].stages);
+            roles[0] = stages[0].roles[0];
+            roles[0].role = 0;
+            stages[0].roles = &roles;
+            quests[0].stages = &stages;
+            p.quests = &quests;
+        }
+    };
+    for ([_]*const fn (*block.Plan) void{ Damage.since, Damage.role }) |damage| {
+        var bad = try testing.pair(gpa, damage);
         defer bad.deinit(gpa);
         const b: story.Story = try .init(bad.graph, .{});
         try expect.failure(error.NotThisStory, load(arena.allocator(), &b));
