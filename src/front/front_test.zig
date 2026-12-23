@@ -690,6 +690,29 @@ test "a builtin read in an int's amount is kept as one read in a condition" {
     try expect.equal(@as(i64, 4), effects[0].change.by);
 }
 
+test "a condition joins as many of `since` as it is written with" {
+    const many = 24;
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll("facts:\n  go: bool   (game)\n");
+    for (0..many) |k| try w.print("  k{d}: int   (game)\n", .{k});
+    try w.writeAll("== q (quest)\n= accepted   when { go }\n  [stage]\n= done   when { accepted");
+    for (0..many) |k| try w.print(" and since(accepted, k{d}) >= 1", .{k});
+    try w.writeAll(" }\n  [outcome]\n");
+    var p: Played = undefined;
+    try p.init(text.written(), .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.set("go", .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.active, p.quests.status(i));
+    var name: [8]u8 = undefined;
+    for (0..many) |k| try p.set(try std.fmt.bufPrint(&name, "k{d}", .{k}), .{ .int = 1 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
+}
+
 test "a quest given its roles and then started with others watches every stage for those it was started with" {
     var p: Played = undefined;
     try p.init(

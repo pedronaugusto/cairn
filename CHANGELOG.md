@@ -20,6 +20,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   among them.
 - A quest that starts itself is given any value of a role's kind, a 0 or a false among them, and a role whose int
   starts past 0 is not taken for given before `bind` gives it.
+- A stage is watched however many `since` and `before` its condition joins.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
   step. A query that could not answer leaves every condition of its step to be evaluated again.

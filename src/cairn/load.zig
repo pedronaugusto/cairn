@@ -98,8 +98,8 @@ fn call(s: *const story.Story, plan: block.Plan, c: block.Call) Error!void {
     }
 }
 
-// What a stage's condition's builtins read: since's stage, record and fact (a clock waits in its heap instead),
-// before's latch.
+// What a stage's condition's builtins read, each once: since's stage, record and fact (a clock waits in its heap
+// instead), before's latch.
 fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, q: block.Quest, st: block.Stage) Error![]const Also {
     var out: std.ArrayList(Also) = .empty;
     for (0..st.when.len) |k| {
@@ -108,15 +108,20 @@ fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, q: 
         switch (plan.calls[t.arg]) {
             .none => {},
             .since => |x| {
-                try out.append(arena, .{ .fact = .fromRaw(q.stages[x.stage].fact), .own = q.repeat });
-                try out.append(arena, .{ .fact = .fromRaw(x.record), .own = q.repeat });
+                try add(arena, &out, .{ .fact = .fromRaw(q.stages[x.stage].fact), .own = q.repeat });
+                try add(arena, &out, .{ .fact = .fromRaw(x.record), .own = q.repeat });
                 const f = s.fact(.fromRaw(x.fact));
-                if (f.role != .clock) try out.append(arena, .{ .fact = .fromRaw(x.fact), .own = f.key != .none });
+                if (f.role != .clock) try add(arena, &out, .{ .fact = .fromRaw(x.fact), .own = f.key != .none });
             },
-            .before => |x| try out.append(arena, .{ .fact = .fromRaw(x.latch), .own = q.repeat }),
+            .before => |x| try add(arena, &out, .{ .fact = .fromRaw(x.latch), .own = q.repeat }),
         }
     }
     return out.items;
+}
+
+fn add(arena: std.mem.Allocator, out: *std.ArrayList(Also), also: Also) error{OutOfMemory}!void {
+    for (out.items) |had| if (had.fact.eql(also.fact)) return;
+    try out.append(arena, also);
 }
 
 const testing = @import("testing.zig");

@@ -138,6 +138,8 @@ failed: bool = false,
 step_arena: std.heap.ArenaAllocator,
 /// What `say` writes, valid until the next.
 say_arena: std.heap.ArenaAllocator,
+/// What a stage is watched for, until its watch has its own.
+watch_arena: std.heap.ArenaAllocator,
 /// The stages whose conditions were evaluated and not yet acted on, as their watch knows them: the run and the stage.
 held: std.ArrayList(u32) = .empty,
 pending: std.ArrayList(Change) = .empty,
@@ -184,8 +186,10 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
         .watch = undefined,
         .step_arena = .init(gpa),
         .say_arena = .init(gpa),
+        .watch_arena = .init(gpa),
     };
     answers.* = .{ .loaded = &q.loaded, .store = store, .story = s };
+    errdefer q.watch_arena.deinit();
     q.watch = try .init(gpa, s, store, host, owners, .{ .builtins = q.builtins() });
     errdefer q.deinitRuns();
     try q.rebuild();
@@ -203,6 +207,7 @@ pub fn deinit(q: *Quests) void {
     q.ahead.deinit();
     q.step_arena.deinit();
     q.say_arena.deinit();
+    q.watch_arena.deinit();
     q.* = undefined;
 }
 
@@ -474,12 +479,12 @@ fn watchStage(q: *Quests, r: u32, k: u8) Error!void {
     const x = q.runs.items[r];
     if (x.watched[k].cond != null) return;
     const st = q.loaded.plan.quests[x.quest].stages[k];
-    var buf: [1024]u8 = undefined;
-    var fixed: std.heap.FixedBufferAllocator = .init(&buf);
-    const roles = try q.rolesFor(fixed.allocator(), q.instanceOf(r), st);
+    _ = q.watch_arena.reset(.retain_capacity);
+    const a = q.watch_arena.allocator();
+    const roles = try q.rolesFor(a, q.instanceOf(r), st);
     const also = q.loaded.also[x.quest][k];
-    const reads = try fixed.allocator().alloc(react.Read, also.len);
-    for (reads, also) |*o, a| o.* = .{ .fact = a.fact, .key = if (a.own and x.key != Value.no_ref) x.key else null };
+    const reads = try a.alloc(react.Read, also.len);
+    for (reads, also) |*o, y| o.* = .{ .fact = y.fact, .key = if (y.own and x.key != Value.no_ref) x.key else null };
     const when: story_.Range = .{ .start = st.when.start, .len = st.when.len };
     x.watched[k] = .{ .cond = try q.watch.add(when, userOf(r, k), .{ .this = x.key, .roles = roles, .also = reads }) };
 }
