@@ -277,7 +277,8 @@ pub fn stageNamed(q: *const Quests, quest: QuestId, name: []const u8) ?StageId {
     return null;
 }
 
-/// The stages that read `fact` in their conditions: the story's dependency index, for tools.
+/// The stages that read `fact` in their conditions, or through a builtin they call there: the story's dependency
+/// index, for tools.
 pub fn readers(q: *const Quests, fact: facts.FactId) []const block.StageRef {
     return q.loaded.plan.readers.of(fact.raw());
 }

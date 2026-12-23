@@ -145,8 +145,8 @@ riverrun's evaluation layer, which runs `(rules)` sections, is cairn's engine to
 meaning on top (stages that latch, outcomes, the journal, roles, instances, the active set). The evaluator, written
 once in riverrun and shared, is data-oriented and incremental:
 
-- **A dependency index**: for every fact, the stages that read it, a compressed sparse array in cairn's block for
-  tools (`readers`), and riverrun's `Watch` filing each condition when it is watched, under the facts and keys it
+- **A dependency index**: for every fact, the stages that read it, themselves or through `since`, `before` and
+  `since_changed`, a compressed sparse array in cairn's block for tools (`readers`), and riverrun's `Watch` filing each condition when it is watched, under the facts and keys it
   reads, the stamps it asks and the clocks it compares. Other quests' stages are facts too, so dependencies between
   quests are the same index.
 - **What is watched** is what can still change: an active instance's stages not yet reached and its live ones, each

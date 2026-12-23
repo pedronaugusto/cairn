@@ -29,6 +29,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   always one.
 - A stage of shared rules reads the quest's roles in its lines and its effects as in its condition, and is inherited by
   a quest that has every one of them. Following the rules by tag brings the stages that read no role, as documented.
+- The dependency index has the stages that read a fact through `since`, `before` or `since_changed`, and each stage
+  once however many facts it reads.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
   step. A query that could not answer leaves every condition of its step to be evaluated again.

@@ -23,7 +23,8 @@ pub fn plan(c: *Compiler, r: read_.Read) Error!block.Plan {
     var e: Emitter = .{ .c = c };
     const quests = try c.arena.alloc(block.Quest, r.quests.len);
     for (quests, r.quests, 0..) |*out, q, i| out.* = try e.quest(q, @intCast(i)); // safe: at most max_quests
-    return .{ .quests = quests, .calls = try e.calls(r), .readers = try e.readers(quests) };
+    const calls = try e.calls(r);
+    return .{ .quests = quests, .calls = calls, .readers = try e.readers(quests, calls) };
 }
 
 const Emitter = struct {
@@ -125,12 +126,15 @@ const Emitter = struct {
     }
 
     // For each fact, the stages whose conditions read it: a compressed sparse array, counted then filled.
-    fn readers(e: *Emitter, quests: []const block.Quest) Error!block.Readers {
+    fn readers(e: *Emitter, quests: []const block.Quest, made: []const block.Call) Error!block.Readers {
         const a = e.c.arena;
         const facts = e.c.b.facts.items.len;
         const starts = try a.alloc(u32, facts + 1);
         @memset(starts, 0);
-        for (quests) |q| for (q.stages) |st| e.eachRead(st, starts, null, undefined);
+        const seen = try a.alloc(u32, facts);
+        @memset(seen, 0);
+        var index: Index = .{ .e = e, .quests = quests, .calls = made, .seen = seen, .at = starts };
+        for (quests) |q| for (q.stages) |st| index.stage(st);
         var total: u32 = 0;
         for (starts) |*s| {
             const n = s.*;
@@ -138,31 +142,64 @@ const Emitter = struct {
             total += n;
         }
         const stages = try a.alloc(block.StageRef, total);
-        const fill = try a.dupe(u32, starts);
-        for (quests, 0..) |q, i| for (q.stages, 0..) |st, k| e.eachRead(st, fill, stages, .{ .quest = @intCast(i), .stage = @intCast(k) }); // safe: at most max_quests, max_stages
+        index.at = try a.dupe(u32, starts);
+        index.out = stages;
+        for (quests, 0..) |q, i| for (q.stages, 0..) |st, k| {
+            index.ref = .{ .quest = @intCast(i), .stage = @intCast(k) }; // safe: at most max_quests, max_stages
+            index.stage(st);
+        };
         return .{ .starts = starts, .stages = stages };
     }
+};
 
-    // Each fact a stage's condition reads, once: counted into `at`, or written into `out` at it.
-    fn eachRead(e: *const Emitter, st: block.Stage, at: []u32, out: ?[]block.StageRef, ref: block.StageRef) void {
-        var seen: [64]u16 = undefined;
-        var n: usize = 0;
-        const terms = e.c.b.terms.items[st.when.start..][0..st.when.len];
-        for (terms) |word| {
+// The dependency index as it is counted, then filled.
+const Index = struct {
+    e: *const Emitter,
+    quests: []const block.Quest,
+    calls: []const block.Call,
+    /// By fact: the last walk of a stage that read it, so each stage is there once.
+    seen: []u32,
+    walk: u32 = 0,
+    /// By fact: how many stages read it, or where in `out` the next is written.
+    at: []u32,
+    out: ?[]block.StageRef = null,
+    ref: block.StageRef = .{ .quest = 0, .stage = 0 },
+
+    // Each fact the stage's condition reads: those it names, and those the builtins and the changes it asks after read.
+    fn stage(x: *Index, st: block.Stage) void {
+        x.walk += 1;
+        const b = x.e.c.b;
+        for (b.terms.items[st.when.start..][0..st.when.len]) |word| {
             const t: Term = @bitCast(word);
-            const f: u16 = switch (t.op) {
-                .fact, .keyed, .role, .happened => @intCast(t.arg), // safe: a fact id is a u16
-                else => continue,
-            };
-            if (std.mem.findScalar(u16, seen[0..n], f) != null) continue;
-            if (n < seen.len) {
-                seen[n] = f;
-                n += 1;
+            switch (t.op) {
+                .fact, .keyed, .role, .happened => x.add(@intCast(t.arg)), // safe: a fact id is a u16
+                .since_changed => {
+                    const change = b.changes.items[t.arg];
+                    x.add(change.fact);
+                    x.add(change.clock);
+                },
+                .builtin => switch (x.calls[t.arg]) {
+                    .none => {},
+                    .since => |s| {
+                        x.add(x.quests[s.quest].stages[s.stage].fact);
+                        x.add(s.record);
+                        x.add(s.fact);
+                    },
+                    .before => |s| {
+                        x.add(x.quests[s.quest].stages[s.a].fact);
+                        x.add(x.quests[s.quest].stages[s.b].fact);
+                        x.add(s.latch);
+                    },
+                },
+                else => {},
             }
-            if (out) |o| {
-                o[at[f]] = ref;
-                at[f] += 1;
-            } else at[f] += 1;
         }
+    }
+
+    fn add(x: *Index, fact: u16) void {
+        if (x.seen[fact] == x.walk) return;
+        x.seen[fact] = x.walk;
+        if (x.out) |o| o[x.at[fact]] = x.ref;
+        x.at[fact] += 1;
     }
 };

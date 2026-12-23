@@ -1167,15 +1167,34 @@ test "the story's dependency index finds the stages that read a fact" {
     try p.init(
         \\facts:
         \\  met: bool   (game)
+        \\  day: int   (clock)
+        \\  paid: int   (game)
+        \\  mood: int   (game)
         \\== q (quest)
         \\= a   when { met }
         \\  [stage]
         \\= b   when { a }
+        \\  [stage]
+        \\= c   when { since(a, paid) >= 2 and since(a, day) >= 1 and before(a, b) }
+        \\  [stage]
+        \\= d   when { since_changed(mood, day) > 3 }
         \\  [outcome]
     , .{});
     defer p.deinit();
     const readers = p.quests.readers(p.fact("met"));
     try expect.equal(@as(usize, 1), readers.len);
     try expect.equal(@as(u8, 0), readers[0].stage);
-    try expect.equal(@as(u8, 1), p.quests.readers(p.fact("q.a"))[0].stage);
+    // what a builtin reads is read by the stage that calls it, once however many of them read it
+    const Case = struct { fact: []const u8, stages: []const u8 };
+    for ([_]Case{
+        .{ .fact = "q.a", .stages = &.{ 1, 2 } },
+        .{ .fact = "q.b", .stages = &.{2} },
+        .{ .fact = "paid", .stages = &.{2} },
+        .{ .fact = "day", .stages = &.{ 2, 3 } },
+        .{ .fact = "mood", .stages = &.{3} },
+    }) |case| {
+        const of = p.quests.readers(p.fact(case.fact));
+        try expect.equal(case.stages.len, of.len);
+        for (case.stages, of) |stage, r| try expect.equal(stage, r.stage);
+    }
 }
