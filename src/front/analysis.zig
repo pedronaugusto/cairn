@@ -35,7 +35,8 @@ pub const max_states = 1 << 15;
 
 pub const Atom = union(enum) {
     flag: sym.FactId,
-    is: struct { fact: sym.FactId, value: u16 },
+    /// A `one of` holds a value, of the `of` it has: one of them at a time, and always one.
+    is: struct { fact: sym.FactId, value: u16, of: u16 },
     has: struct { fact: sym.FactId, item: u16 },
     /// Anything else a condition reads: free to be either.
     free: *const ast.Expr,
@@ -66,6 +67,17 @@ pub const Atoms = struct {
         return @intCast(a.list.items.len - 1); // safe: at most max_atoms
     }
 };
+
+/// The atoms that say which value the fact of atom `i` holds, itself among them, as bits; none where it says no such
+/// thing. At most one of them is true.
+pub fn valuesOf(atoms: []const Atom, i: usize) u64 {
+    if (atoms[i] != .is) return 0;
+    var bits: u64 = 0;
+    for (atoms, 0..) |x, k| if (x == .is and x.is.fact.eql(atoms[i].is.fact)) {
+        bits |= @as(u64, 1) << @intCast(k); // safe: an atom is below max_atoms
+    };
+    return bits;
+}
 
 /// `e`, typed by the checker, as a formula over `atoms`; error.TooMany past max_atoms.
 pub fn formula(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, e: *const ast.Expr) error{ OutOfMemory, TooMany }!Formula {
@@ -139,9 +151,12 @@ fn compared(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Ato
         return try atoms.index(arena, .{ .has = .{ .fact = f, .item = item } });
     }
     const f, const other = if (factOf(checked, lhs)) |f| .{ f, rhs } else if (factOf(checked, rhs)) |f| .{ f, lhs } else return null;
-    if (checked.facts[f.raw()].type != .one_of) return null;
+    const values = switch (checked.facts[f.raw()].type) {
+        .one_of => |e| checked.enums[e.raw()].values,
+        else => return null,
+    };
     const v = valueOf(checked, other) orelse return null;
-    return try atoms.index(arena, .{ .is = .{ .fact = f, .value = v } });
+    return try atoms.index(arena, .{ .is = .{ .fact = f, .value = v, .of = @intCast(values.len) } }); // safe: an enumeration holds at most max_items
 }
 
 /// Whether `f` holds where atom `i` is bit `i` of `bits`.
@@ -274,7 +289,8 @@ pub const Effects = struct {
 
 // ---------------------------------------------------------------- endings together
 
-/// Whether `a` and `b` can hold at once, over atoms all free: `.yes` only where neither reads a free atom.
+/// Whether `a` and `b` can hold at once, over any values the facts can hold: `.yes` only where neither reads a free
+/// atom.
 pub fn together(atoms: []const Atom, a: Formula, b: Formula) enum { yes, no, unknown } {
     const used = reads(a) | reads(b);
     if (@popCount(used) > max_together) return .unknown;
@@ -282,10 +298,23 @@ pub fn together(atoms: []const Atom, a: Formula, b: Formula) enum { yes, no, unk
     for (atoms, 0..) |x, i| if (used & (@as(u64, 1) << @intCast(i)) != 0 and x == .free) {
         free = true; // safe: an atom is below max_atoms
     };
+    // the atoms used of each `one of`, and whether they say every value it has
+    var facts: [max_together]struct { atoms: u64, whole: bool } = undefined;
+    var n: usize = 0;
+    for (atoms, 0..) |x, i| if (x == .is) {
+        const mine = valuesOf(atoms, i) & used;
+        if (mine == 0 or @ctz(mine) != i) continue;
+        facts[n] = .{ .atoms = mine, .whole = @popCount(mine) == x.is.of };
+        n += 1;
+    };
     // every assignment of the atoms used, spread over their bits
     var sub: u64 = 0;
     while (true) {
-        if (holds(a, sub) and holds(b, sub)) return if (free) .unknown else .yes;
+        const can = for (facts[0..n]) |f| {
+            const said = @popCount(sub & f.atoms);
+            if (said > 1 or (said == 0 and f.whole)) break false;
+        } else true;
+        if (can and holds(a, sub) and holds(b, sub)) return if (free) .unknown else .yes;
         sub = (sub -% used) & used;
         if (sub == 0) return .no;
     }
@@ -300,4 +329,18 @@ test "a formula over a quest's atoms holds as its condition would" {
     const g: Formula = &.{ .{ .atom = 1 }, .{ .atom = 0 }, .both };
     try std.testing.expect(together(&atoms, f, g) == .no);
     try std.testing.expect(together(&atoms, f, &.{.{ .atom = 0 }}) == .yes);
+}
+
+test "a `one of` holds one of its values, and never none of them" {
+    const is_first: Formula = &.{.{ .atom = 0 }};
+    const is_second: Formula = &.{.{ .atom = 1 }};
+    const not_first: Formula = &.{ .{ .atom = 0 }, .not };
+    const not_second: Formula = &.{ .{ .atom = 1 }, .not };
+    const two = [_]Atom{ .{ .is = .{ .fact = .fromRaw(0), .value = 0, .of = 2 } }, .{ .is = .{ .fact = .fromRaw(0), .value = 1, .of = 2 } } };
+    try std.testing.expect(together(&two, is_first, is_second) == .no);
+    try std.testing.expect(together(&two, not_first, not_second) == .no);
+    try std.testing.expect(together(&two, is_first, not_second) == .yes);
+    const three = [_]Atom{ .{ .is = .{ .fact = .fromRaw(0), .value = 0, .of = 3 } }, .{ .is = .{ .fact = .fromRaw(0), .value = 1, .of = 3 } } };
+    try std.testing.expect(together(&three, is_first, is_second) == .no);
+    try std.testing.expect(together(&three, not_first, not_second) == .yes);
 }

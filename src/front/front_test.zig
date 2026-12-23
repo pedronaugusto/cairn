@@ -411,6 +411,20 @@ test "two endings that can hold at once are refused, where it can be decided" {
     try b.only(.err, 8, 3, "`named` and `gone` can hold at once, and a quest ends once: make their conditions exclusive");
 }
 
+test "endings on the values of one fact never hold at once" {
+    var b = try build(
+        \\facts:
+        \\  fate: one of unknown, saved, dead   (game)
+        \\== q (quest)
+        \\= won    when { fate = saved }
+        \\  [outcome]
+        \\= lost   when { fate = dead }
+        \\  [fails]
+    );
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.list.items.len);
+}
+
 test "a quest that can get stuck is refused, with the way there" {
     var b = try build(
         \\facts:
