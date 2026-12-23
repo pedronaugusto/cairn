@@ -111,7 +111,8 @@ facts (player):
   things of the kind `activation`, checked against its manifest where it lists them and resolved to its handle at
   load.
 - **Starting** is a stage with no `after` whose condition holds, or the host's `start(quest, roles)`; `[start host]`
-  leaves it to the host alone, and a repeat quest is only ever started by the host. A quest that starts itself and
+  leaves it to the host alone, and a repeat quest is only ever started by the host: `bind` refuses either with
+  `HostStarts`. A quest that starts itself and
   has roles is listed (`unbound`) so the host can give them first (`bind`); until then it is not watched. That it was
   given them is held by its status, not read from their values, so any value of a role's kind can be given.
 
@@ -155,11 +156,17 @@ once in riverrun and shared, is data-oriented and incremental:
   changed), gathers the conditions filed there, deduplicated by a bitset, and evaluates only those with riverrun's
   postfix evaluator. Stages reached in a step can make further conditions true; the step repeats over what they
   changed, to a fixed point, bounded by a named error (a cycle the checker missed cannot hang the host). cairn
-  writes its own facts as it reaches stages; a stage's effects are emitted, and seen at the next step.
+  writes its own facts as it reaches stages; a stage's effects are emitted, and seen at the next step. The effects of
+  one step are each worked out over what those before them leave (riverrun's `facts.Ahead`), so a host that applies
+  them in order gets what was written: `[a = 1] [b = a]` sets both.
+- **A moment is seen once.** The conditions that read a `(moment)` are all evaluated, then it is over, then instances
+  move: what they do reads the value the moment held, and a stage watched from then on waits for the next one.
 - **A step that fails loses nothing.** What an instance does in a round (its facts, its effects, its ending) is worked
   out over the store before any of it is written, so an error leaves that instance where it was, to be tried again at
   the next step; the others move, and what they did is kept until a step can say it. A stage a `(moment)` brought on is
-  still reached then, though the moment is over. A condition that could not be evaluated leaves every one marked.
+  still reached then, though the moment is over, and does what it would have: the instance keeps what the moment held,
+  beside the facts, for its own next move alone. A condition that could not be evaluated leaves its step's evaluated
+  again.
 - **No allocation per step** once its buffers have grown: what is watched is lists and a bitset kept between steps,
   and what a step says it says in buffers it keeps, valid until the next, as riverrun's react layer does.
 - **Time passing costs nothing.** A comparison against a `(clock)` fact (one the host only advances) is indexed
@@ -168,7 +175,8 @@ once in riverrun and shared, is data-oriented and incremental:
   derived from a clock that change rarely (a day, a slot) are ordinary facts.
 - **Budgets.** A host may bound conditions evaluated per step and carry the rest to the next, for frame budgets.
   Nothing is reached until every condition that may have changed is evaluated, so the result is the same as an
-  unbounded step taken later; a budget smaller than what changes at every step never gets there.
+  unbounded step taken later. A budget all spent may have left some, so the step after says; one no larger than what
+  changes at every step never gets there.
 - **Determinism.** No clock (time is a fact the host sets), no randomness, a fixed evaluation order (by id), so a
   server and a replay reach the same state from the same changes.
 
@@ -183,7 +191,7 @@ status · reached · current · role · started · activeSet · journal(instance
 ```
 
 Built, with the named errors `TwoEndings`, `NoFixedPoint`, `TooManyInstances`, `WrongRoles`, `AlreadyStarted`,
-`WrongCount` and `HostNotBound`.
+`WrongCount`, `HostStarts` and `HostNotBound`.
 
 ## Played without the game
 

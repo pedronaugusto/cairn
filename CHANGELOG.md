@@ -11,6 +11,13 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A quest's `@status` has a fifth value, `bound`, for one that starts itself, was given its roles and has not started;
   `status` gives `idle` for it. A story is compiled again (the block is version 2), and a quest given its roles in a
   save made before this, and not started, is listed by `unbound` to be given them again.
+- `Quests.Error` has `HostStarts`: `bind` for a quest that never starts itself, a `[start host]` or a repeat quest, is
+  refused by it, where a `[start host]` quest was taken for given its roles. Its roles are given by `start`.
+- The effects of a step are each worked out over what those before them leave, as the host applies them:
+  `[a = 1] [b = a]` sets both to 1, where `b` was given what `a` held before the step, and a stage reads what the
+  stages said before it do.
+- A `budget` that a step spends to the last leaves what was evaluated to the next step, which finds whether any was
+  left; one no larger than what changes at every step never gets there.
 
 ### Fixed
 
@@ -36,6 +43,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
   step. A stage a `(moment)` brought on is still reached once its instance can move, though the moment is over. A query
   that could not answer leaves every condition of its step to be evaluated again.
+- What a stage does reads the value of the `(moment)` that brought it on, `[heard = noise]`, at once and when its
+  instance could move only later; it read the value the moment starts at.
+- A text role that is not UTF-8 is refused by `start` and `bind` with `NotUtf8`, before anything is written.
 - Under a budget nothing is reached until every condition that may have changed is evaluated, so stages whose
   conditions come to hold together are reached together, and `before` and two endings are the same whatever it is.
 

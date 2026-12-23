@@ -28,13 +28,15 @@ pub const Loaded = struct {
     also: []const []const []const Also,
     /// By quest and stage: whether the stage latches on what happened, a `(moment)` its condition reads.
     moments: []const []const bool,
+    /// The story's `(moment)` facts.
+    happenings: []const facts.FactId,
     /// By quest: the calls of cairn's builtins it makes, by their index in the story.
     calls: []const []const u32,
 };
 
 /// The quests `s` holds, on `arena`; none where the story has no cairn block.
 pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
-    const found = s.block(block.name) orelse return .{ .plan = .{ .quests = &.{}, .calls = &.{}, .readers = .{ .starts = &.{}, .stages = &.{} } }, .also = &.{}, .moments = &.{}, .calls = &.{} };
+    const found = s.block(block.name) orelse return .{ .plan = .{ .quests = &.{}, .calls = &.{}, .readers = .{ .starts = &.{}, .stages = &.{} } }, .also = &.{}, .moments = &.{}, .happenings = &.{}, .calls = &.{} };
     if (found.version != block.version) return error.WrongVersion;
     const plan = try block.read(arena, found.bytes);
     if (plan.calls.len != s.len(.builtins)) return error.NotThisStory;
@@ -61,7 +63,12 @@ pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
         for (stages, q.stages) |*o, st| o.* = !st.live and readsMoment(s, st);
         out.* = stages;
     }
-    return .{ .plan = plan, .also = also, .moments = moments, .calls = by_quest };
+    var happenings: std.ArrayList(facts.FactId) = .empty;
+    for (0..s.len(.facts)) |i| {
+        const f: facts.FactId = .fromRaw(@intCast(i)); // safe: below max_facts
+        if (s.fact(f).role == .moment) try happenings.append(arena, f);
+    }
+    return .{ .plan = plan, .also = also, .moments = moments, .happenings = happenings.items, .calls = by_quest };
 }
 
 fn fact(s: *const story.Story, raw: u16, kind: ?facts.Kind, keyed: ?bool) Error!facts.FactId {

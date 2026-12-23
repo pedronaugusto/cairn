@@ -831,6 +831,8 @@ test "a role's words are the quest's own, whatever becomes of those it was given
     , .{});
     defer p.deinit();
     const i = p.quest("q");
+    try expect.failure(error.NotUtf8, p.quests.start(i.quest, &.{.{ .text = "Ir\xeds" }}));
+    try expect.equal(cairn.Status.idle, p.quests.status(i));
     var word = "Iris".*;
     _ = try p.quests.start(i.quest, &.{.{ .text = &word }});
     @memset(&word, 'x');
@@ -973,6 +975,152 @@ test "a stage a moment brought on is reached once its effect can be worked out, 
     const s = try p.quests.step();
     try expect.equal(cairn.Status.done, p.quests.status(i));
     try expect.equal(@as(i64, 5), s.events[1].what.reached.effects[0].set.value.int);
+}
+
+test "what a stage does reads the moment that brought it on, at once or when it can move" {
+    for ([_]bool{ false, true }) |late| {
+        var p: Played = undefined;
+        try p.init(
+            \\facts:
+            \\  noise: int    (moment)
+            \\  word:  text   (moment)
+            \\  heap:  int    (game)
+            \\  heard: int
+            \\  last:  text
+            \\  paid:  int
+            \\== q (quest)
+            \\= done   when { noise > 5 }
+            \\  [outcome]
+            \\  [heard = noise] [last = word] [paid = heap + 1]
+        , .{});
+        defer p.deinit();
+        if (late) try p.set("heap", .{ .int = std.math.maxInt(i64) });
+        try p.set("noise", .{ .int = 7 });
+        try p.set("word", .{ .text = "bang" });
+        if (late) {
+            // it fails twice, and what it heard is kept through both
+            for (0..2) |_| try expect.failure(error.Overflow, p.quests.step());
+            try expect.equal(@as(i64, 0), p.memory.get(p.fact("noise")).int);
+            try p.set("heap", .{ .int = 4 });
+        }
+        const effects = (try p.quests.step()).events[1].what.reached.effects;
+        try expect.equal(@as(i64, 7), effects[0].set.value.int);
+        try std.testing.expectEqualStrings("bang", effects[1].set.value.text);
+        // the moment is over in the facts, which the quest never writes it back to
+        try expect.equal(@as(i64, 0), p.memory.get(p.fact("noise")).int);
+        try std.testing.expectEqualStrings("", p.memory.get(p.fact("word")).text);
+    }
+}
+
+test "a moment kept for a quest that could not move is no other's, and goes with what it was kept for" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  rang:  int    (moment)
+        \\  go:    bool   (game)
+        \\  heap:  int    (game)
+        \\  heard: int
+        \\  paid:  int
+        \\== stuck (quest)
+        \\= done   when { go }
+        \\  [outcome]
+        \\  [heard = rang] [paid = heap + 1]
+        \\== door (quest)
+        \\= first    when { happened(rang) }
+        \\  [stage]
+        \\= second   when { first and happened(rang) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const door = p.quest("door");
+    try p.set("heap", .{ .int = std.math.maxInt(i64) });
+    try p.set("go", .{ .boolean = true });
+    try p.set("rang", .{ .int = 3 });
+    try expect.failure(error.Overflow, p.quests.step());
+    _ = try p.quests.step();
+    // one ring brings on one stage, whatever the other quest waits for
+    try std.testing.expect(p.quests.reached(door, p.stage("door", "first")));
+    try expect.equal(cairn.Status.active, p.quests.status(door));
+    try p.set("go", .{ .boolean = false });
+    try p.set("heap", .{ .int = 4 });
+    _ = try p.quests.step();
+    try p.set("go", .{ .boolean = true });
+    const s = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("stuck")));
+    try expect.equal(@as(i64, 0), s.events[1].what.reached.effects[0].set.value.int);
+}
+
+test "the effects of a step are each worked out over what those before them leave" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  go:   bool   (game)
+        \\  heap: int    (game)
+        \\  a: int
+        \\  b: int
+        \\  c: int
+        \\  d: int
+        \\== one (quest)
+        \\= out   when { go }
+        \\  [outcome]
+        \\  [a = 1] [b = a + 1]
+        \\== broken (quest)
+        \\= out   when { go }
+        \\  [outcome]
+        \\  [b = 50] [a = heap + 1]
+        \\== two (quest)
+        \\= met   when { go }
+        \\  [stage]
+        \\  [c = b + 1]
+        \\= out   when { met }
+        \\  [outcome]
+        \\  [d = c + 1]
+    , .{});
+    defer p.deinit();
+    try p.set("heap", .{ .int = std.math.maxInt(i64) });
+    try p.set("go", .{ .boolean = true });
+    // what the quest that could not move would have done is not among them
+    try expect.failure(error.Overflow, p.quests.step());
+    try p.set("heap", .{ .int = 4 });
+    const s = try p.quests.step();
+    for (s.events) |e| if (e.what == .reached) {
+        for (e.what.reached.effects) |f| _ = try facts.apply(p.memory.store(), f);
+    };
+    try expect.equal(@as(i64, 1 + 1 + 1), p.memory.get(p.fact("c")).int);
+    try expect.equal(@as(i64, 4), p.memory.get(p.fact("d")).int);
+    // and it goes on after them, at the next step
+    try expect.equal(@as(i64, 50), p.memory.get(p.fact("b")).int);
+    try expect.equal(@as(i64, 5), p.memory.get(p.fact("a")).int);
+}
+
+test "a quest only the host starts is not given its roles before it does" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  dead(person): bool   (game)
+        \\== errand (quest)
+        \\  [start host]
+        \\facts:
+        \\  who: ref of person   (role)
+        \\= over   when { dead(who) }
+        \\  [outcome]
+        \\== bounty (quest)
+        \\  [repeat]
+        \\facts:
+        \\  who: ref of person   (role)
+        \\= over   when { dead(who) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("errand");
+    try expect.failure(error.HostStarts, p.quests.bind(i.quest, &.{.{ .ref = 41 }}));
+    try expect.failure(error.HostStarts, p.quests.bind(p.quest("bounty").quest, &.{.{ .ref = 41 }}));
+    try p.memory.setKey(p.fact("dead"), 41, .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.idle, p.quests.status(i));
+    _ = try p.quests.start(i.quest, &.{.{ .ref = 41 }});
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
 }
 
 test "a query that could not answer is asked again, with every condition of its step" {
