@@ -50,11 +50,19 @@ fn keyOf(s: State) Key {
     return .{ .facts = s.facts, .stages = @bitCast(s.stages.masks) }; // the same 256 bits on every target, whatever a mask's width
 }
 
-/// Explores `m` from the story's start, every atom false; lists on `arena`, the exploration on `gpa`.
+/// Explores `m` from the story's start: every bool false, every set empty, and each `one of` at its first value; lists
+/// on `arena`, the exploration on `gpa`. A `one of` that moves to a value leaves the one it held.
 pub fn explore(gpa: std.mem.Allocator, arena: std.mem.Allocator, m: Model) error{OutOfMemory}!Result {
     var e: Explorer = .{ .gpa = gpa, .m = m };
     defer e.deinit();
-    const first = e.closure(0, .empty) orelse return .{ .complete = false };
+    var start: u64 = 0;
+    // by atom: those of the same `one of`, of which one at most is true
+    var values: [analysis.max_atoms]u64 = undefined;
+    for (m.atoms, 0..) |x, a| {
+        values[a] = analysis.valuesOf(m.atoms, a);
+        if (x == .is and x.is.value == 0) start |= @as(u64, 1) << @intCast(a); // safe: below max_atoms
+    }
+    const first = e.closure(start, .empty) orelse return .{ .complete = false };
     _ = try e.visit(first, null, undefined) orelse return .{ .complete = false };
     var i: usize = 0;
     while (i < e.states.items.len) : (i += 1) {
@@ -67,7 +75,8 @@ pub fn explore(gpa: std.mem.Allocator, arena: std.mem.Allocator, m: Model) error
             const up = s.facts & bit == 0;
             const way = if (up) m.ways[a].up else m.ways[a].down;
             if (way == null) continue;
-            const next = e.closure(s.facts ^ bit, s.stages) orelse return .{ .complete = false };
+            const kept = s.facts & ~(values[a] | bit);
+            const next = e.closure(if (up) kept | bit else kept, s.stages) orelse return .{ .complete = false };
             const at = try e.visit(next, i, .{ .atom = @intCast(a), .up = up }) orelse return .{ .complete = false }; // safe: below max_atoms
             try e.edges.append(gpa, @intCast(at)); // safe: below max_states
         }
@@ -210,4 +219,23 @@ test "a quest whose ending needs what the story can take away for good gets stuc
         .ends = &.{true},
     });
     try std.testing.expect(fine.complete and fine.stuck == null and fine.reached[0]);
+}
+
+test "a `one of` starts at its first value, and moves from the one it holds to another" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // atoms 0 and 1 are the two values of one fact, which the story moves to the second
+    const atoms = [_]Atom{ .{ .is = .{ .fact = .fromRaw(0), .value = 0, .of = 2 } }, .{ .is = .{ .fact = .fromRaw(0), .value = 1, .of = 2 } } };
+    const at: @import("riverrun-compiler").syntax.Span = .{ .file = 0, .start = 0, .end = 1 };
+    const out = try explore(std.testing.allocator, arena.allocator(), .{
+        .atoms = &atoms,
+        .ways = &.{ .{}, .{ .up = at } },
+        // at the first, at the second, at both, at neither
+        .conds = &.{ &.{.{ .atom = 0 }}, &.{.{ .atom = 1 }}, &.{ .{ .atom = 0 }, .{ .atom = 1 }, .both }, &.{ .{ .atom = 0 }, .{ .atom = 1 }, .either, .not } },
+        .atom_of = &.{ null, null, null, null },
+        .live = &.{ true, true, true, true },
+        .ends = &.{ false, false, false, false },
+    });
+    try std.testing.expect(out.complete);
+    try expect.equalSlices(bool, &.{ true, true, false, false }, out.reached);
 }

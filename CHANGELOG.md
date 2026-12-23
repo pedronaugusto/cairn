@@ -23,6 +23,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A stage is watched however many `since` and `before` its condition joins.
 - A block whose stage calls `since` or `before` over another quest's stages, or reads a role as a fact of another kind
   than the quest's, is refused when it is loaded: `error.NotThisStory`.
+- A quest is explored from each `one of` at its first value, and one that takes a value leaves the one it held, so what
+  the check says can never be reached, or get stuck, is so.
 - Two endings on two values of one `one of` are not refused as able to hold at once: a fact holds one value, and
   always one.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one

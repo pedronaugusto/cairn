@@ -469,6 +469,50 @@ test "a quest that can get stuck is refused, with the way there" {
     try expect.equal(@as(usize, 0), fixed.diags.list.items.len);
 }
 
+test "a fact of several values starts at its first, and leaves it as the story sets another" {
+    // `calm` is held from the start, so `peace` can be reached though nothing sets it
+    var unset = try build(
+        \\facts:
+        \\  mood: one of calm, angry
+        \\  talked: bool   (game)
+        \\== q (quest)
+        \\= peace   when { talked and mood = calm }
+        \\  [outcome]
+    );
+    defer unset.deinit();
+    try expect.equal(@as(usize, 0), unset.diags.errors());
+    var left = try build(
+        \\facts:
+        \\  mood: one of calm, angry
+        \\  talked: bool   (game)
+        \\== q (quest)
+        \\= peace   when { talked and mood = calm }
+        \\  [outcome]
+        \\== a
+        \\* Shout.
+        \\  [mood = angry]
+        \\  -> end
+    );
+    defer left.deinit();
+    try left.only(.err, 4, 4, "`q` can get stuck once `mood` is no longer `calm`: no outcome or failure can be reached from there");
+    var both = try build(
+        \\facts:
+        \\  mood: one of calm, angry
+        \\  talked: bool   (game)
+        \\== q (quest)
+        \\= peace   when { talked and mood = calm }
+        \\  [outcome]
+        \\= upset   when { mood = angry }
+        \\  [fails]
+        \\== a
+        \\* Shout.
+        \\  [mood = angry]
+        \\  -> end
+    );
+    defer both.deinit();
+    try expect.equal(@as(usize, 0), both.diags.list.items.len);
+}
+
 test "a sum in a condition is an atom free to be either: nothing is decided from it, and the rest still is" {
     // two endings no value of `coins` lets hold at once, and an outcome only coins reach: neither is refused
     var b = try build(

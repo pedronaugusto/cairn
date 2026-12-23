@@ -249,8 +249,11 @@ pub const Effects = struct {
         try e.list.append(arena, .{ .fact = fact, .what = what, .span = span });
     }
 
-    /// How the story can move `atom`: for a fact the game writes, any way.
-    pub fn ways(e: *const Effects, checked: *const check.Checked, atom: Atom) Ways {
+    /// How the story can move atom `i` of `atoms`: for a fact the game writes, any way it can go. A `one of` leaves
+    /// a value either for another atom's, as that one moves up, or, moving down, for one no atom says.
+    pub fn ways(e: *const Effects, checked: *const check.Checked, atoms: []const Atom, i: usize) Ways {
+        const atom = atoms[i];
+        const unsaid = atom != .is or @popCount(valuesOf(atoms, i)) < atom.is.of;
         const fact = switch (atom) {
             .flag => |f| f,
             .is => |x| x.fact,
@@ -258,7 +261,7 @@ pub const Effects = struct {
             .free => |x| return .{ .up = x.span, .down = x.span },
         };
         const f = checked.facts[fact.raw()];
-        if (f.game) return .{ .up = f.span, .down = f.span };
+        if (f.game) return .{ .up = f.span, .down = if (unsaid) f.span else null };
         var w: Ways = .{};
         const mine = if (e.of_fact.get(fact)) |l| l.items else &.{};
         for (mine) |at| {
@@ -269,8 +272,8 @@ pub const Effects = struct {
                     else => .{ true, true },
                 },
                 .is => |want| switch (x.what) {
-                    .value => |v| .{ v == want.value, v != want.value },
-                    else => .{ true, true },
+                    .value => |v| .{ v == want.value, !says(atoms, want.fact, v) },
+                    else => .{ true, unsaid },
                 },
                 .has => |want| switch (x.what) {
                     .add => |v| .{ v == want.item, false },
@@ -284,6 +287,12 @@ pub const Effects = struct {
             if (down and w.down == null) w.down = x.span;
         }
         return w;
+    }
+
+    // Whether an atom says `fact` holds its value `v`.
+    fn says(atoms: []const Atom, fact: sym.FactId, v: u16) bool {
+        for (atoms) |x| if (x == .is and x.is.fact.eql(fact) and x.is.value == v) return true;
+        return false;
     }
 };
 

@@ -106,7 +106,7 @@ fn modelOf(a: std.mem.Allocator, story: *const check_.Checked, effects: *const a
     const atom_of = try a.alloc(?u8, q.stages.len);
     @memset(atom_of, null);
     for (atoms, ways, 0..) |x, *w, i| {
-        w.* = effects.ways(story, x);
+        w.* = effects.ways(story, atoms, i);
         if (x != .flag) continue;
         for (q.stages, atom_of) |st, *at| if (st.fact.eql(x.flag)) {
             at.* = @intCast(i); // safe: an atom is below max_atoms
