@@ -104,8 +104,8 @@ pub const Stage = struct {
     /// quest ends.
     active: []const u32 = &.{},
     keeps: []const u32 = &.{},
-    /// The roles its terms read, each by the fact they read it as and the quest's role it is: a quest's own stage
-    /// reads the quest's, one inherited from shared rules the rules' own.
+    /// The roles its condition, its lines and its effects read, each by the fact they read it as and the quest's role
+    /// it is: a quest's own stage reads the quest's, one inherited from shared rules the rules' own.
     roles: []const RoleRead = &.{},
 };
 

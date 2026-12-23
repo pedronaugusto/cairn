@@ -986,6 +986,45 @@ test "stages whose conditions come to hold together are reached together, whatev
     }
 }
 
+test "a shared stage reads every role it names as the quest's, in its effects as in its condition" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  dead(person): bool   (game)
+        \\  met: bool   (game)
+        \\  closed(room): bool
+        \\== everyone (quest rules)
+        \\facts:
+        \\  giver: ref of person   (role)
+        \\  shop: ref of room   (role)
+        \\= abandoned   when { dead(giver) }
+        \\  [fails]
+        \\  [closed(shop) = true]
+        \\== errand (quest)
+        \\  [start host]
+        \\facts:
+        \\  shop: ref of room   (role)
+        \\  giver: ref of person   (role)
+        \\= done   when { met }
+        \\  [outcome]
+        \\== favour (quest)
+        \\  [start host] [follows everyone]
+        \\facts:
+        \\  giver: ref of person   (role)
+        \\= done   when { met }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    // a quest without the shop the stage closes does not have the stage, though it follows the rules
+    try expect.equal(@as(?cairn.StageId, null), p.quests.stageNamed(p.quest("favour").quest, "abandoned"));
+    const i = try p.quests.start(p.quest("errand").quest, &.{ .{ .ref = 7 }, .{ .ref = 41 } });
+    try p.memory.setKey(p.fact("dead"), 41, .{ .boolean = true });
+    const s = try p.quests.step();
+    try expect.equal(cairn.Status.failed, p.quests.status(i));
+    try std.testing.expect(s.events[1].what == .reached);
+    try expect.equal(@as(?facts.Key, 7), s.events[1].what.reached.effects[0].set.key);
+}
+
 test "a stage keeps its keys from it until the quest ends" {
     var p: Played = undefined;
     try p.init(

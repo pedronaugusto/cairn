@@ -25,7 +25,7 @@ pub const Problem = struct {
     severity: riverrun.syntax.source.Severity = .err,
 };
 
-/// A role a stage's terms read: the fact they read it as, and which of the quest's roles it is.
+/// A role a stage reads, in its condition, its lines or its effects: the fact they read it as, and which of the quest's roles it is.
 pub const RoleRead = struct { fact: sym.FactId, role: u8 };
 
 pub const Stage = struct {

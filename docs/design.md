@@ -76,8 +76,9 @@ facts (player):
 - **Order:** `before(a, b)` holds once stage `a` was reached while `b` was not; reached in the same step, neither
   came first. cairn latches it when `a` is reached, so "you told her before he found out" needs no arithmetic.
 - **Shared rules.** A `(quest rules)` section's stages are inherited by every quest of its module (or of any, from
-  the root) that has every role the stage reads, of the same kind: `= abandoned when { dead(giver) }`, `[fails]`
-  under it, written once for every quest with a `giver`. Its roles are its own `(role)` facts, read as each quest's.
+  the root) that has every role the stage reads, in its condition, its lines or its effects, of the same kind:
+  `= abandoned when { dead(giver) }`, `[fails]` under it, written once for every quest with a `giver`. Its roles are
+  its own `(role)` facts, read as each quest's.
   A stage that reads no role is inherited by the quests that follow the section by tag, `[follows everyone]`. A
   quest that writes a stage of the same name says otherwise, and keeps its own. Shared stages read roles and the story's
   facts; `since` and `before` count from a quest's own. *Protects:* a thousand quests that do not each restate what

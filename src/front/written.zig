@@ -117,8 +117,8 @@ pub fn part(s: *const ast.Section, name: []const u8) ?*const ast.Subsection {
 pub const Inherited = struct { rules: *const ast.Section, part: *const ast.Subsection };
 
 /// The stages `q` inherits from the story's shared rules: each part of a `(quest rules)` section in its module or
-/// the root whose condition reads roles `q` has every one of, or of one `q` follows (`[follows name]`), and
-/// that `q` does not say otherwise of with a stage of its own name.
+/// the root that reads roles, in its condition, its lines or its effects, and `q` has every one of them, or that
+/// reads none and `q` follows its section (`[follows name]`); but none `q` writes a stage of its own by the name of.
 pub fn inherited(a: std.mem.Allocator, files: []const ast.File, q: *const ast.Section) error{OutOfMemory}![]const Inherited {
     var out: std.ArrayList(Inherited) = .empty;
     const module = moduleOf(files, q);
@@ -135,7 +135,7 @@ pub fn inherited(a: std.mem.Allocator, files: []const ast.File, q: *const ast.Se
                 const fits = for (read) |n| {
                     if (!hasRole(q, n)) break false;
                 } else true;
-                if (fits or follows) try out.append(a, .{ .rules = r, .part = p });
+                if (fits) try out.append(a, .{ .rules = r, .part = p });
             }
         }
     }
@@ -154,13 +154,22 @@ pub fn moduleOf(files: []const ast.File, s: *const ast.Section) []const u8 {
     return "";
 }
 
-/// The roles of `r` that part `p`'s condition names.
+/// The roles of `r` that part `p` names: in its condition, its lines' words and its effects.
 pub fn rolesRead(a: std.mem.Allocator, r: *const ast.Section, p: *const ast.Subsection) error{OutOfMemory}![]const []const u8 {
-    var out: std.ArrayList([]const u8) = .empty;
-    const w = if (p.when) |*w| w else return out.items;
-    try namesIn(a, w, r, &out);
-    return out.items;
+    var names: Names = .{ .a = a, .rules = r };
+    try eachExpr(p, &names);
+    return names.out.items;
 }
+
+const Names = struct {
+    a: std.mem.Allocator,
+    rules: *const ast.Section,
+    out: std.ArrayList([]const u8) = .empty,
+
+    fn expr(n: *Names, e: *const ast.Expr) error{OutOfMemory}!void {
+        try namesIn(n.a, e, n.rules, &n.out);
+    }
+};
 
 fn namesIn(a: std.mem.Allocator, e: *const ast.Expr, r: *const ast.Section, out: *std.ArrayList([]const u8)) error{OutOfMemory}!void {
     switch (e.kind) {
@@ -178,53 +187,74 @@ fn namesIn(a: std.mem.Allocator, e: *const ast.Expr, r: *const ast.Section, out:
     }
 }
 
-// ---------------------------------------------------------------- builtin calls
+// ---------------------------------------------------------------- what a part writes
 
-/// A call of one of cairn's builtins as written: `since(stage, fact)` or `before(a, b)`, its arguments' names.
-pub const Written = struct { name: []const u8, a: []const u8, b: []const u8 };
-
-/// The calls of `since` and `before` in `s`'s parts, their conditions and their journal's words, each once.
-pub fn builtinCalls(a: std.mem.Allocator, s: *const ast.Section) error{OutOfMemory}![]const Written {
-    var out: std.ArrayList(Written) = .empty;
-    for (s.subsections) |*p| {
-        if (p.when) |*w| try callsIn(a, w, &out);
-        for (p.body) |*st| try callsInStmt(a, st, &out);
-    }
-    return out.items;
+// Every expression a part writes, given to `to.expr`: its condition, then its lines' words and its effects in order.
+fn eachExpr(p: *const ast.Subsection, to: anytype) error{OutOfMemory}!void {
+    if (p.when) |*w| try to.expr(w);
+    for (p.body) |*st| try exprsOf(st, to);
 }
 
-fn callsInStmt(a: std.mem.Allocator, st: *const ast.Stmt, out: *std.ArrayList(Written)) error{OutOfMemory}!void {
+fn exprsOf(st: *const ast.Stmt, to: anytype) error{OutOfMemory}!void {
     switch (st.kind) {
         .line => |l| {
-            try callsInText(a, l.text, out);
-            for (l.effects) |*e| try callsInStmt(a, e, out);
+            try exprsIn(l.text, to);
+            for (l.effects) |*e| try exprsOf(e, to);
         },
-        .effect => |e| switch (e) {
-            .set => |x| try callsIn(a, &x.value, out),
-            .call => |c| for (c.args) |*arg| try callsIn(a, arg, out),
+        .effect => |*e| switch (e.*) {
+            .set => |*x| {
+                if (x.key) |k| try to.expr(k);
+                try to.expr(&x.value);
+            },
+            .call => |c| for (c.args) |*arg| try to.expr(arg),
             // an int's amount may be a sum that reads a builtin, `[n += since(met, day) + 1]`
-            .add, .remove => |x| try callsIn(a, &x.amount, out),
+            .add, .remove => |*x| {
+                if (x.key) |k| try to.expr(k);
+                try to.expr(&x.amount);
+            },
         },
         else => {},
     }
 }
 
-fn callsInText(a: std.mem.Allocator, t: ast.Text, out: *std.ArrayList(Written)) error{OutOfMemory}!void {
+fn exprsIn(t: ast.Text, to: anytype) error{OutOfMemory}!void {
     for (t) |*piece| switch (piece.kind) {
         .literal => {},
-        .value => |*e| try callsIn(a, e, out),
+        .value => |*e| try to.expr(e),
         .choose => |*ch| {
-            try callsIn(a, &ch.cond, out);
-            try callsInText(a, ch.then, out);
-            try callsInText(a, ch.otherwise, out);
+            try to.expr(&ch.cond);
+            try exprsIn(ch.then, to);
+            try exprsIn(ch.otherwise, to);
         },
-        .alternatives => |alt| for (alt.options) |o| try callsInText(a, o, out),
+        .alternatives => |alt| for (alt.options) |o| try exprsIn(o, to),
         .select => |*sel| {
-            try callsIn(a, &sel.operand, out);
-            for (sel.branches) |b| try callsInText(a, b.text, out);
+            try to.expr(&sel.operand);
+            for (sel.branches) |b| try exprsIn(b.text, to);
         },
     };
 }
+
+// ---------------------------------------------------------------- builtin calls
+
+/// A call of one of cairn's builtins as written: `since(stage, fact)` or `before(a, b)`, its arguments' names.
+pub const Written = struct { name: []const u8, a: []const u8, b: []const u8 };
+
+/// The calls of `since` and `before` in `s`'s parts, their conditions, their journal's words and their effects, each
+/// once.
+pub fn builtinCalls(a: std.mem.Allocator, s: *const ast.Section) error{OutOfMemory}![]const Written {
+    var calls: Calls = .{ .a = a };
+    for (s.subsections) |*p| try eachExpr(p, &calls);
+    return calls.out.items;
+}
+
+const Calls = struct {
+    a: std.mem.Allocator,
+    out: std.ArrayList(Written) = .empty,
+
+    fn expr(c: *Calls, e: *const ast.Expr) error{OutOfMemory}!void {
+        try callsIn(c.a, e, &c.out);
+    }
+};
 
 fn callsIn(a: std.mem.Allocator, e: *const ast.Expr, out: *std.ArrayList(Written)) error{OutOfMemory}!void {
     switch (e.kind) {
