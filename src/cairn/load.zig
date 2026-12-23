@@ -26,13 +26,15 @@ pub const Loaded = struct {
     plan: block.Plan,
     /// By quest and stage, in the plan's order: what each stage's condition's builtins read.
     also: []const []const []const Also,
+    /// By quest and stage: whether the stage latches on what happened, a `(moment)` its condition reads.
+    moments: []const []const bool,
     /// By quest: the calls of cairn's builtins it makes, by their index in the story.
     calls: []const []const u32,
 };
 
 /// The quests `s` holds, on `arena`; none where the story has no cairn block.
 pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
-    const found = s.block(block.name) orelse return .{ .plan = .{ .quests = &.{}, .calls = &.{}, .readers = .{ .starts = &.{}, .stages = &.{} } }, .also = &.{}, .calls = &.{} };
+    const found = s.block(block.name) orelse return .{ .plan = .{ .quests = &.{}, .calls = &.{}, .readers = .{ .starts = &.{}, .stages = &.{} } }, .also = &.{}, .moments = &.{}, .calls = &.{} };
     if (found.version != block.version) return error.WrongVersion;
     const plan = try block.read(arena, found.bytes);
     if (plan.calls.len != s.len(.builtins)) return error.NotThisStory;
@@ -53,7 +55,13 @@ pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
         for (stages, q.stages) |*o, st| o.* = try alsoOf(arena, s, plan, @intCast(i), st); // safe: at most max_quests
         out.* = stages;
     }
-    return .{ .plan = plan, .also = also, .calls = by_quest };
+    const moments = try arena.alloc([]const bool, plan.quests.len);
+    for (moments, plan.quests) |*out, q| {
+        const stages = try arena.alloc(bool, q.stages.len);
+        for (stages, q.stages) |*o, st| o.* = !st.live and readsMoment(s, st);
+        out.* = stages;
+    }
+    return .{ .plan = plan, .also = also, .moments = moments, .calls = by_quest };
 }
 
 fn fact(s: *const story.Story, raw: u16, kind: ?facts.Kind, keyed: ?bool) Error!facts.FactId {
@@ -101,6 +109,17 @@ fn call(s: *const story.Story, plan: block.Plan, c: block.Call) Error!void {
         },
         .before => |x| _ = try fact(s, x.latch, .boolean, plan.quests[x.quest].repeat),
     }
+}
+
+fn readsMoment(s: *const story.Story, st: block.Stage) bool {
+    for (0..st.when.len) |k| {
+        const t = s.term(st.when.start + @as(u32, @intCast(k))); // safe: below a u32 length
+        switch (t.op) {
+            .fact, .happened => if (s.fact(.fromRaw(@intCast(t.arg))).role == .moment) return true, // safe: validated to a fact id
+            else => {},
+        }
+    }
+    return false;
 }
 
 // What a stage's condition's builtins read, each once: since's stage, record and fact (a clock waits in its heap

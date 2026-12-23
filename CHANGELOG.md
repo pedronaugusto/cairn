@@ -34,7 +34,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   once however many facts it reads.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
-  step. A query that could not answer leaves every condition of its step to be evaluated again.
+  step. A stage a `(moment)` brought on is still reached once its instance can move, though the moment is over. A query
+  that could not answer leaves every condition of its step to be evaluated again.
 - Under a budget nothing is reached until every condition that may have changed is evaluated, so stages whose
   conditions come to hold together are reached together, and `before` and two endings are the same whatever it is.
 

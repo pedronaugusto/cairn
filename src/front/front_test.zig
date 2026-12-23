@@ -766,7 +766,7 @@ test "a condition joins as many of `since` as it is written with" {
     _ = try p.quests.step();
     try expect.equal(cairn.Status.active, p.quests.status(i));
     var name: [8]u8 = undefined;
-    for (0..many) |k| try p.set(try std.fmt.bufPrint(&name, "k{d}", .{k}), .{ .int = 1 });
+    for (0..many) |k| try p.set(try std.mem.print(&name, "k{d}", .{k}), .{ .int = 1 });
     _ = try p.quests.step();
     try expect.equal(cairn.Status.done, p.quests.status(i));
 }
@@ -947,6 +947,31 @@ test "a stage whose effect cannot be worked out is not reached, and is once it c
     try p.set("heap", .{ .int = 4 });
     const s = try p.quests.step();
     try expect.equal(@as(usize, 3), s.events.len);
+    try expect.equal(@as(i64, 5), s.events[1].what.reached.effects[0].set.value.int);
+}
+
+test "a stage a moment brought on is reached once its effect can be worked out, though the moment is over" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  rang: bool   (moment)
+        \\  heap: int    (game)
+        \\  paid: int
+        \\== q (quest)
+        \\= done   when { happened(rang) }
+        \\  [outcome]
+        \\  [paid = heap + 1]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.set("heap", .{ .int = std.math.maxInt(i64) });
+    try p.set("rang", .{ .boolean = true });
+    try expect.failure(error.Overflow, p.quests.step());
+    try std.testing.expect(!p.memory.get(p.fact("rang")).boolean);
+    try expect.equal(cairn.Status.idle, p.quests.status(i));
+    try p.set("heap", .{ .int = 4 });
+    const s = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
     try expect.equal(@as(i64, 5), s.events[1].what.reached.effects[0].set.value.int);
 }
 

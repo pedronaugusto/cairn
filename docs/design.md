@@ -133,9 +133,8 @@ protocol.
 - What cairn keeps for itself is named with `@` within the quest (`the_stranger.@status`, `@current`,
   `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Like every
   `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and `bound`
-  last, for one given its roles and not started; and
-  `@current` holds a stage, its first before any is reached, naming the current stage only while that stage is
-  reached.
+  last, for one given its roles and not started; and `@current` holds a stage, its first before any is reached, naming
+  the current stage only while that stage is reached.
 
 Built.
 
@@ -146,9 +145,9 @@ meaning on top (stages that latch, outcomes, the journal, roles, instances, the 
 once in riverrun and shared, is data-oriented and incremental:
 
 - **A dependency index**: for every fact, the stages that read it, themselves or through `since`, `before` and
-  `since_changed`, a compressed sparse array in cairn's block for tools (`readers`), and riverrun's `Watch` filing each condition when it is watched, under the facts and keys it
-  reads, the stamps it asks and the clocks it compares. Other quests' stages are facts too, so dependencies between
-  quests are the same index.
+  `since_changed`, a compressed sparse array in cairn's block for tools (`readers`), and riverrun's `Watch` filing
+  each condition when it is watched, under the facts and keys it reads, the stamps it asks and the clocks it compares.
+  Other quests' stages are facts too, so dependencies between quests are the same index.
 - **What is watched** is what can still change: an active instance's stages not yet reached and its live ones, each
   watched for its instance (`this`) with its roles; a stage reached stops being watched, and an instance that ends
   stops costing anything. A quest that starts itself has only its first stages watched until it does.
@@ -159,8 +158,8 @@ once in riverrun and shared, is data-oriented and incremental:
   writes its own facts as it reaches stages; a stage's effects are emitted, and seen at the next step.
 - **A step that fails loses nothing.** What an instance does in a round (its facts, its effects, its ending) is worked
   out over the store before any of it is written, so an error leaves that instance where it was, to be tried again at
-  the next step; the others move, and what they did is kept until a step can say it. A condition that could not be
-  evaluated leaves every one marked.
+  the next step; the others move, and what they did is kept until a step can say it. A stage a `(moment)` brought on is
+  still reached then, though the moment is over. A condition that could not be evaluated leaves every one marked.
 - **No allocation per step** once its buffers have grown: what is watched is lists and a bitset kept between steps,
   and what a step says it says in buffers it keeps, valid until the next, as riverrun's react layer does.
 - **Time passing costs nothing.** A comparison against a `(clock)` fact (one the host only advances) is indexed

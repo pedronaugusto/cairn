@@ -107,7 +107,12 @@ const Run = struct {
 
 // A stage's condition: its place in the watch while it is watched, and what it held when it was last evaluated, until
 // the run has done what that asks.
-const Watched = struct { cond: ?react.CondId = null, holds: ?bool = null };
+const Watched = struct {
+    cond: ?react.CondId = null,
+    holds: ?bool = null,
+    /// It held by a moment, and the run could not move: the moment is over, and the stage is reached once the run can.
+    owed: bool = false,
+};
 
 gpa: std.mem.Allocator,
 story: *const story_.Story,
@@ -605,7 +610,9 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
 /// Evaluates what may have changed since the last step, reaching stages to a fixed point, and says what happened.
 /// One that fails loses nothing: an instance whose move failed is where it was, to be tried again at the next step,
 /// the others have moved, and the next step says what they did. Where that one fails too, it says what both did, and
-/// the one after it returns the error. After `OutOfMemory`, `restored` builds again what is kept beside the facts.
+/// the one after it returns the error. A stage a `(moment)` brought on is still reached once its instance can move,
+/// though the moment is over; two endings moments brought together are over with them. After `OutOfMemory`, `restored`
+/// builds again what is kept beside the facts.
 pub fn step(q: *Quests) Error!Step {
     q.met = null;
     if (!q.failed) q.events.clearRetainingCapacity();
@@ -662,7 +669,7 @@ fn evaluate(q: *Quests, left: *?u32) Error!void {
     for (evaluated) |e| {
         const w = &q.runs.items[e.user >> 8].watched[@as(u8, @truncate(e.user))]; // safe: the low byte is the stage
         if (w.holds == null) q.held.appendAssumeCapacity(e.user);
-        w.holds = e.holds;
+        w.holds = e.holds or w.owed;
     }
 }
 
@@ -708,8 +715,12 @@ fn round(q: *Quests, failed: *?Met) error{OutOfMemory}!bool {
             moved = true;
         } else |e| {
             if (failed.* == null) failed.* = .{ .err = e, .at = q.met };
+            const moments = q.loaded.moments[q.runs.items[changes[0].run].quest];
             for (changes) |c| {
-                q.runs.items[c.run].watched[c.stage].holds = c.reach;
+                const w = &q.runs.items[c.run].watched[c.stage];
+                w.holds = c.reach;
+                // two endings that moments brought together are over with them: owed, they would never come apart
+                if (c.reach and moments[c.stage] and e != error.TwoEndings) w.owed = true;
                 q.held.appendAssumeCapacity(userOf(c.run, c.stage)); // it was held before this round
             }
         }

@@ -496,9 +496,10 @@ facts (player):
 
 A `(quest rules)` section's stages belong to no quest of their own. Every quest that has every role a stage reads, in
 its condition, its lines or its effects, of the same kind, inherits it: `gone_home` reads `to`, so `parcel` has it, and
-so would any other quest with someone `to` find. Written once, it fails every such quest when the person goes home. A stage that reads no role is
-inherited by the quests that name its section in a `[follows …]` tag, and a quest that writes a stage of the same
-name keeps its own. A stage a quest inherits is told as the quest's: `! reached parcel(2).gone_home`.
+so would any other quest with someone `to` find. Written once, it fails every such quest when the person goes home. A
+stage that reads no role is inherited by the quests that name its section in a `[follows …]` tag, and a quest that
+writes a stage of the same name keeps its own. A stage a quest inherits is told as the quest's:
+`! reached parcel(2).gone_home`.
 
 ## When the checker says no
 
