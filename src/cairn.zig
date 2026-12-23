@@ -25,6 +25,7 @@ test {
     _ = Quests;
     _ = Active;
     _ = block;
+    _ = @import("cairn/Ahead.zig");
     _ = @import("cairn/load.zig");
     _ = @import("cairn/ids.zig");
     _ = @import("cairn/block_test.zig");

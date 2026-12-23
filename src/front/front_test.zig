@@ -570,7 +570,7 @@ test "a watched condition asks only queries that say what they read" {
 
 // ---------------------------------------------------------------- running
 
-/// A story compiled and its quests run over a store of its own, its things resolved and no externs bound.
+/// A story compiled and its quests run over a store of its own, its things resolved.
 const Played = struct {
     built: Built,
     story: runtime.story.Story,
@@ -580,7 +580,13 @@ const Played = struct {
     owners: [facts.max_scopes]u64 = @splat(0),
     quests: cairn.Quests,
 
+    /// Of a story that declares no externs.
     fn init(p: *Played, text: []const u8, options: cairn.Options) !void {
+        return p.initWith(text, options, {}, .{});
+    }
+
+    /// With each extern bound to its function in `impls`, which takes `user`.
+    fn initWith(p: *Played, text: []const u8, options: cairn.Options, user: anytype, comptime impls: anytype) !void {
         p.built = try build(text);
         errdefer p.built.deinit();
         const compiled = p.built.compiled orelse {
@@ -592,14 +598,14 @@ const Played = struct {
         errdefer p.arena.deinit();
         p.memory = try .init(gpa, try p.story.schema(p.arena.allocator()));
         errdefer p.memory.deinit();
-        p.host = .none;
+        p.host = try .bind(gpa, &p.story, user, impls, null);
+        errdefer p.host.deinit();
         const Things = struct {
             fn resolve(_: ?*anyopaque, _: []const u8, id: []const u8) ?u64 {
                 return id.len;
             }
         };
         try p.host.resolveStory(gpa, &p.story, .{ .user = null, .resolve = Things.resolve }, null);
-        errdefer p.host.deinit();
         p.quests = try .init(gpa, &p.story, p.memory.store(), &p.host, &p.owners, options);
     }
 
@@ -735,6 +741,97 @@ test "a step reaches stages to a fixed point, bounded by a named error" {
     defer p.deinit();
     try p.set("go", .{ .boolean = true });
     try expect.failure(error.NoFixedPoint, p.quests.step());
+    // the rounds go on at the next step, which says what both reached
+    const s = try p.quests.step();
+    var said: usize = 0;
+    for (s.events) |e| said += @intFromBool(e.what == .reached);
+    try expect.equal(@as(usize, cairn.max_rounds + 2), said);
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("long")));
+}
+
+test "a quest that cannot move is tried again, and the others move" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  hour: int   (game)
+        \\== night (quest)
+        \\= dawn    when { hour > 5 }
+        \\  [outcome]
+        \\= lost    when { hour > 4 }
+        \\  [fails]
+        \\== town (quest)
+        \\= awake   when { hour > 5 }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    try p.set("hour", .{ .int = 9 });
+    try expect.failure(error.TwoEndings, p.quests.step());
+    try expect.equal(cairn.Status.idle, p.quests.status(p.quest("night")));
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("town")));
+    const s = try p.quests.step();
+    try expect.equal(@as(usize, 3), s.events.len);
+    for (s.events) |e| try expect.equal(p.quest("town"), e.instance);
+    // nothing is left to say of the others: the error is met again
+    try expect.failure(error.TwoEndings, p.quests.step());
+    try p.set("hour", .{ .int = 5 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.failed, p.quests.status(p.quest("night")));
+}
+
+test "a stage whose effect cannot be worked out is not reached, and is once it can" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  go:   bool   (game)
+        \\  heap: int    (game)
+        \\  paid: int
+        \\== q (quest)
+        \\= done   when { go }
+        \\  [outcome]
+        \\  [paid = heap + 1]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.set("go", .{ .boolean = true });
+    try p.set("heap", .{ .int = std.math.maxInt(i64) });
+    try expect.failure(error.Overflow, p.quests.step());
+    try expect.equal(cairn.Status.idle, p.quests.status(i));
+    try std.testing.expect(!p.quests.reached(i, p.stage("q", "done")));
+    try p.set("heap", .{ .int = 4 });
+    const s = try p.quests.step();
+    try expect.equal(@as(usize, 3), s.events.len);
+    try expect.equal(@as(i64, 5), s.events[1].what.reached.effects[0].set.value.int);
+}
+
+test "a query that could not answer is asked again, with every condition of its step" {
+    const Gate = struct {
+        shut: bool,
+
+        fn open(g: *@This(), _: runtime.run.Context) runtime.run.QueryError!bool {
+            return if (g.shut) error.QueryFailed else true;
+        }
+    };
+    var gate: Gate = .{ .shut = true };
+    var p: Played = undefined;
+    try p.initWith(
+        \\facts:
+        \\  go: bool   (game)
+        \\extern:
+        \\  open() -> bool   (reads gate)
+        \\== early (quest)
+        \\= out   when { go }
+        \\  [outcome]
+        \\== late (quest)
+        \\= through   when { go and open() }
+        \\  [outcome]
+    , .{}, &gate, .{ .open = Gate.open });
+    defer p.deinit();
+    try p.set("go", .{ .boolean = true });
+    try expect.failure(error.QueryFailed, p.quests.step());
+    gate.shut = false;
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("early")));
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("late")));
 }
 
 test "a budget changes when stages are reached, never what" {

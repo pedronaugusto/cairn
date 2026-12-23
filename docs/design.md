@@ -154,6 +154,10 @@ once in riverrun and shared, is data-oriented and incremental:
   postfix evaluator. Stages reached in a step can make further conditions true; the step repeats over what they
   changed, to a fixed point, bounded by a named error (a cycle the checker missed cannot hang the host). cairn
   writes its own facts as it reaches stages; a stage's effects are emitted, and seen at the next step.
+- **A step that fails loses nothing.** What an instance does in a round (its facts, its effects, its ending) is worked
+  out over the store before any of it is written, so an error leaves that instance where it was, to be tried again at
+  the next step; the others move, and what they did is kept until a step can say it. A condition that could not be
+  evaluated leaves every one marked.
 - **No allocation per step** once its buffers have grown: what is watched is lists and a bitset kept between steps,
   and what a step says it says in buffers it keeps, valid until the next, as riverrun's react layer does.
 - **Time passing costs nothing.** A comparison against a `(clock)` fact (one the host only advances) is indexed

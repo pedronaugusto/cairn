@@ -14,6 +14,8 @@
 //!
 //! cairn writes its own facts at once, as riverrun writes visits; what a stage
 //! does (its effects) is emitted, never applied, and seen at the next step.
+//! What an instance does in a round is worked out whole before any of it is
+//! written, so an error leaves that instance where it was, to be tried again.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
@@ -22,6 +24,7 @@ const riverrun = @import("riverrun");
 const block = @import("block.zig");
 const load_ = @import("load.zig");
 const Active = @import("Active.zig");
+const Ahead = @import("Ahead.zig");
 
 const Quests = @This();
 const facts = riverrun.facts;
@@ -96,9 +99,12 @@ const Run = struct {
     key: u64,
     status: Status,
     /// By stage: its condition, while it is watched.
-    conds: []?react.CondId,
-    used: bool,
+    watched: []Watched,
 };
+
+// A stage's condition: its place in the watch while it is watched, and what it held when it was last evaluated, until
+// the run has done what that asks.
+const Watched = struct { cond: ?react.CondId = null, holds: ?bool = null };
 
 gpa: std.mem.Allocator,
 story: *const story_.Story,
@@ -111,6 +117,10 @@ arena: *std.heap.ArenaAllocator,
 loaded: load_.Loaded,
 /// On `arena`, so a builtin's answer finds it however `Quests` moves.
 answers: *Answers,
+/// The facts as cairn reads and writes its own: the host's store, or what is written ahead of it while what a run
+/// does is worked out.
+now: facts.Store,
+ahead: Ahead,
 watch: react.Watch,
 /// A quest that runs once is run `quest`; a repeat quest's instances follow.
 runs: std.ArrayList(Run) = .empty,
@@ -119,10 +129,14 @@ active: Active = .{},
 /// Events the host's own `start` made, said at the next step.
 queued: std.ArrayList(Event) = .empty,
 events: std.ArrayList(Event) = .empty,
+/// The last step returned an error: `events` are what it did, which the next says.
+failed: bool = false,
 /// What a step's reached stages do, valid until the next step.
 step_arena: std.heap.ArenaAllocator,
 /// What `say` writes, valid until the next.
 say_arena: std.heap.ArenaAllocator,
+/// The stages whose conditions were evaluated and not yet acted on, as their watch knows them: the run and the stage.
+held: std.ArrayList(u32) = .empty,
 pending: std.ArrayList(Change) = .empty,
 /// How many conditions the steps have evaluated, in all: what a host measures a budget by.
 evaluations: u64 = 0,
@@ -131,6 +145,14 @@ evaluations: u64 = 0,
 met: ?story_.At = null,
 
 const Change = struct { run: u32, stage: u8, reach: bool };
+
+// An error a step met, and what of the story it was met at.
+const Met = struct { err: Error, at: ?story_.At = null };
+
+// What a stage's condition is watched as: its run and its place in the quest.
+fn userOf(r: u32, k: u8) u32 {
+    return (r << 8) | k;
+}
 
 /// The quests of `s` over `store`, as its facts hold them: a new game's, or a save's. The story, store, host and
 /// owners outlive it.
@@ -154,6 +176,8 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
         .arena = arena,
         .loaded = loaded,
         .answers = answers,
+        .now = store,
+        .ahead = .init(gpa, store),
         .watch = undefined,
         .step_arena = .init(gpa),
         .say_arena = .init(gpa),
@@ -173,6 +197,7 @@ pub fn deinit(q: *Quests) void {
     q.deinitRuns();
     q.arena.deinit();
     q.gpa.destroy(q.arena);
+    q.ahead.deinit();
     q.step_arena.deinit();
     q.say_arena.deinit();
     q.* = undefined;
@@ -180,12 +205,13 @@ pub fn deinit(q: *Quests) void {
 
 fn deinitRuns(q: *Quests) void {
     const gpa = q.gpa;
-    for (q.runs.items) |r| gpa.free(r.conds);
+    for (q.runs.items) |r| gpa.free(r.watched);
     q.runs.deinit(gpa);
     q.free.deinit(gpa);
     q.active.deinit(gpa);
     q.queued.deinit(gpa);
     q.events.deinit(gpa);
+    q.held.deinit(gpa);
     q.pending.deinit(gpa);
     q.watch.deinit();
 }
@@ -211,6 +237,8 @@ pub fn restored(q: *Quests) Error!void {
     q.active = .{};
     q.queued = .empty;
     q.events = .empty;
+    q.failed = false;
+    q.held = .empty;
     q.pending = .empty;
     try q.rebuild();
 }
@@ -262,7 +290,7 @@ pub fn unbound(q: *const Quests, out: []QuestId) []QuestId {
 // ---------------------------------------------------------------- reading an instance
 
 fn readFact(q: *const Quests, raw: u16, key: u64) Value {
-    return readIn(q.story, q.store, raw, key);
+    return readIn(q.story, q.now, raw, key);
 }
 
 // A fact, for the instance `key` where it is kept per one.
@@ -275,8 +303,21 @@ fn readIn(s: *const story_.Story, store: facts.Store, raw: u16, key: u64) Value 
 
 fn writeFact(q: *Quests, raw: u16, key: u64, v: Value) Error!void {
     const f: facts.FactId = .fromRaw(raw);
-    if (q.story.fact(f).key == .none) return q.store.set(f, v);
-    return q.store.setKey(f, key, v);
+    if (q.story.fact(f).key == .none) return q.now.set(f, v);
+    return q.now.setKey(f, key, v);
+}
+
+// From here what cairn writes is kept ahead of the host's facts, and read there, until `ahead.commit` hands it down
+// or `finish` forgets it.
+fn begin(q: *Quests) void {
+    q.ahead.clear();
+    q.now = q.ahead.store();
+    q.answers.store = q.now;
+}
+
+fn finish(q: *Quests) void {
+    q.now = q.store;
+    q.answers.store = q.store;
 }
 
 /// Where an instance has got: idle until it starts, then active until it ends.
@@ -375,10 +416,10 @@ fn bound(q: *const Quests, quest: u32) bool {
 
 fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {
     const stages = q.loaded.plan.quests[quest].stages.len;
-    const conds = try q.gpa.alloc(?react.CondId, stages);
-    errdefer q.gpa.free(conds);
-    @memset(conds, null);
-    const r: Run = .{ .quest = quest, .key = key, .status = .idle, .conds = conds, .used = true };
+    const watched = try q.gpa.alloc(Watched, stages);
+    errdefer q.gpa.free(watched);
+    @memset(watched, .{});
+    const r: Run = .{ .quest = quest, .key = key, .status = .idle, .watched = watched };
     const at: u32 = if (q.free.pop()) |f| f else blk: {
         if (q.runs.items.len == max_runs) return error.TooManyInstances;
         try q.runs.append(q.gpa, undefined);
@@ -405,7 +446,7 @@ fn rolesFor(q: *const Quests, a: std.mem.Allocator, i: Instance, st: block.Stage
 
 fn watchStage(q: *Quests, r: u32, k: u8) Error!void {
     const x = q.runs.items[r];
-    if (x.conds[k] != null) return;
+    if (x.watched[k].cond != null) return;
     const st = q.loaded.plan.quests[x.quest].stages[k];
     var buf: [1024]u8 = undefined;
     var fixed: std.heap.FixedBufferAllocator = .init(&buf);
@@ -414,7 +455,7 @@ fn watchStage(q: *Quests, r: u32, k: u8) Error!void {
     const reads = try fixed.allocator().alloc(react.Read, also.len);
     for (reads, also) |*o, a| o.* = .{ .fact = a.fact, .key = if (a.own and x.key != Value.no_ref) x.key else null };
     const when: story_.Range = .{ .start = st.when.start, .len = st.when.len };
-    q.runs.items[r].conds[k] = try q.watch.add(when, (r << 8) | k, .{ .this = x.key, .roles = roles, .also = reads });
+    x.watched[k] = .{ .cond = try q.watch.add(when, userOf(r, k), .{ .this = x.key, .roles = roles, .also = reads }) };
 }
 
 // Every stage of an active run that can still change: those not reached, and the live.
@@ -433,13 +474,13 @@ fn watchStarts(q: *Quests, r: u32) Error!void {
 }
 
 fn unwatchStage(q: *Quests, r: u32, k: u8) Error!void {
-    const c = q.runs.items[r].conds[k] orelse return;
-    try q.watch.remove(c);
-    q.runs.items[r].conds[k] = null;
+    const w = &q.runs.items[r].watched[k];
+    try q.watch.remove(w.cond orelse return);
+    w.* = .{};
 }
 
 fn unwatch(q: *Quests, r: u32) Error!void {
-    for (0..q.runs.items[r].conds.len) |k| try q.unwatchStage(r, @intCast(k)); // safe: at most max_stages
+    for (0..q.runs.items[r].watched.len) |k| try q.unwatchStage(r, @intCast(k)); // safe: at most max_stages
 }
 
 // Everything kept beside the facts, built from them: each run, what is watched for it, and the active set.
@@ -447,9 +488,9 @@ fn rebuild(q: *Quests) Error!void {
     const ps = q.loaded.plan.quests;
     try q.runs.ensureTotalCapacity(q.gpa, ps.len);
     for (ps, 0..) |p, i| {
-        const conds = try q.gpa.alloc(?react.CondId, p.stages.len);
-        @memset(conds, null);
-        q.runs.appendAssumeCapacity(.{ .quest = @intCast(i), .key = Value.no_ref, .status = .idle, .conds = conds, .used = !p.repeat }); // safe: at most max_quests
+        const watched = try q.gpa.alloc(Watched, p.stages.len);
+        @memset(watched, .{});
+        q.runs.appendAssumeCapacity(.{ .quest = @intCast(i), .key = Value.no_ref, .status = .idle, .watched = watched }); // safe: at most max_quests
     }
     for (ps, 0..) |p, i| {
         const quest: QuestId = .fromRaw(@intCast(i)); // safe: at most max_quests
@@ -513,24 +554,38 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
 // ---------------------------------------------------------------- a step
 
 /// Evaluates what may have changed since the last step, reaching stages to a fixed point, and says what happened.
+/// One that fails loses nothing: an instance whose move failed is where it was, to be tried again at the next step,
+/// the others have moved, and the next step says what they did. Where that one fails too, it says what both did, and
+/// the one after it returns the error. After `OutOfMemory`, `restored` builds again what is kept beside the facts.
 pub fn step(q: *Quests) Error!Step {
-    _ = q.step_arena.reset(.retain_capacity);
     q.met = null;
-    q.events.clearRetainingCapacity();
+    if (!q.failed) q.events.clearRetainingCapacity();
+    // the effects of a stage reached in a step that failed are still to be said
+    if (q.events.items.len == 0) _ = q.step_arena.reset(.retain_capacity);
     try q.events.appendSlice(q.gpa, q.queued.items);
     q.queued.clearRetainingCapacity();
     var left = q.options.budget;
+    var failed: ?Met = null;
     var rounds: u32 = 0;
     while (true) : (rounds += 1) {
-        if (rounds == max_rounds) return error.NoFixedPoint;
-        q.watch.options.budget = left;
-        const evaluated = try q.watch.step();
-        q.evaluations += evaluated.len;
-        if (left) |*l| l.* -= @min(l.*, @as(u32, @intCast(evaluated.len))); // safe: a budget's count
-        if (!try q.round(evaluated)) break;
+        if (rounds == max_rounds) return q.fail(.{ .err = error.NoFixedPoint });
+        q.evaluate(&left) catch |e| return q.fail(.{ .err = e, .at = q.watch.met });
+        const moved = q.round(&failed) catch |e| return q.fail(.{ .err = e });
+        if (!moved) break;
         if (left != null and left.? == 0) break;
     }
+    if (failed) |f| return q.fail(f);
+    q.failed = false;
+    q.met = null;
     return .{ .events = q.events.items };
+}
+
+// A step that failed: its error, what it did kept for the next to say. Where the one before it failed too, what they
+// did is said now: what failed is met again at the next step, which returns it.
+fn fail(q: *Quests, f: Met) Error!Step {
+    q.failed = !q.failed or q.events.items.len == 0;
+    q.met = if (q.failed) f.at else null;
+    return if (q.failed) f.err else .{ .events = q.events.items };
 }
 
 /// What of the story the named error the last `step` or `say` returned was met at: a stage's condition, one of
@@ -545,22 +600,45 @@ pub fn bump(q: *Quests, family: []const u8, keyed: []const Value) Error!void {
     try q.watch.bump(family, keyed);
 }
 
-// One round: what the conditions evaluated hold, applied. False when nothing changed.
-fn round(q: *Quests, evaluated: []const react.Evaluated) Error!bool {
-    q.pending.clearRetainingCapacity();
+// Evaluates the conditions that may have changed, as many as the budget left allows, and holds what each says.
+fn evaluate(q: *Quests, left: *?u32) Error!void {
+    // the watch lets go of a condition's mark as it evaluates it: where one fails, all are evaluated again
+    errdefer q.watch.markAll();
+    q.watch.options.budget = left.*;
+    const evaluated = try q.watch.step();
+    q.evaluations += evaluated.len;
+    if (left.*) |*l| l.* -= @min(l.*, @as(u32, @intCast(evaluated.len))); // safe: a budget's count
+    try q.held.ensureUnusedCapacity(q.gpa, evaluated.len);
     for (evaluated) |e| {
-        const r = e.user >> 8;
-        const k: u8 = @truncate(e.user); // safe: the low byte is the stage
+        const w = &q.runs.items[e.user >> 8].watched[@as(u8, @truncate(e.user))]; // safe: the low byte is the stage
+        if (w.holds == null) q.held.appendAssumeCapacity(e.user);
+        w.holds = e.holds;
+    }
+}
+
+// One round: what the conditions evaluated hold, applied run by run. False when nothing changed. A run that fails is
+// where it was, and what its conditions hold stays held, for the next round or the next step to try again.
+fn round(q: *Quests, failed: *?Met) error{OutOfMemory}!bool {
+    failed.* = null;
+    q.pending.clearRetainingCapacity();
+    try q.pending.ensureUnusedCapacity(q.gpa, q.held.items.len);
+    for (q.held.items) |user| {
+        const r = user >> 8;
+        const k: u8 = @truncate(user); // safe: the low byte is the stage
         const x = q.runs.items[r];
-        if (!x.used) continue;
+        // a run let go, or a stage no longer watched, since its condition was evaluated
+        if (k >= x.watched.len) continue;
+        const holds = x.watched[k].holds orelse continue;
+        x.watched[k].holds = null;
         const st = q.loaded.plan.quests[x.quest].stages[k];
         const was = q.reached(q.instanceOf(r), .fromRaw(k));
         switch (x.status) {
-            .idle => if (e.holds and st.after.len == 0) try q.pending.append(q.gpa, .{ .run = r, .stage = k, .reach = true }),
-            .active => if (e.holds != was and (st.live or e.holds)) try q.pending.append(q.gpa, .{ .run = r, .stage = k, .reach = e.holds }),
+            .idle => if (holds and st.after.len == 0) q.pending.appendAssumeCapacity(.{ .run = r, .stage = k, .reach = true }),
+            .active => if (holds != was and (st.live or holds)) q.pending.appendAssumeCapacity(.{ .run = r, .stage = k, .reach = holds }),
             .done, .failed => {},
         }
     }
+    q.held.clearRetainingCapacity();
     if (q.pending.items.len == 0) return false;
     // the same order however the conditions were numbered: by run, then by stage
     std.mem.sort(Change, q.pending.items, {}, struct {
@@ -568,43 +646,69 @@ fn round(q: *Quests, evaluated: []const react.Evaluated) Error!bool {
             return a.run < b.run or (a.run == b.run and a.stage < b.stage);
         }
     }.less);
+    var moved = false;
     var i: usize = 0;
     while (i < q.pending.items.len) {
         var j = i;
         while (j < q.pending.items.len and q.pending.items[j].run == q.pending.items[i].run) j += 1;
-        try q.apply(q.pending.items[i].run, q.pending.items[i..j]);
+        const changes = q.pending.items[i..j];
         i = j;
+        q.met = null;
+        if (q.apply(changes[0].run, changes)) |_| {
+            moved = true;
+        } else |e| {
+            if (failed.* == null) failed.* = .{ .err = e, .at = q.met };
+            for (changes) |c| {
+                q.runs.items[c.run].watched[c.stage].holds = c.reach;
+                q.held.appendAssumeCapacity(userOf(c.run, c.stage)); // it was held before this round
+            }
+        }
     }
-    return true;
+    return moved;
 }
 
-// What changed for one run this round: started if it was idle, its stages reached and left, then the latches of
-// what it reached, then its ending, and its keys.
+// What changed for one run this round, applied: its facts and what is said of it, then what is watched for it, and
+// its keys.
 fn apply(q: *Quests, r: u32, changes: []const Change) Error!void {
-    const i = q.instanceOf(r);
-    const p = q.plan(i.quest);
+    const p = q.loaded.plan.quests[q.runs.items[r].quest];
+    const starts = q.runs.items[r].status == .idle;
+    var ending: ?u8 = null;
+    for (changes) |c| if (c.reach and p.stages[c.stage].kind.ends()) {
+        if (ending != null) return error.TwoEndings;
+        ending = c.stage;
+    };
+    // a run that ends is let go, which must not fail once it has ended
+    if (ending != null) try q.free.ensureUnusedCapacity(q.gpa, 1);
     var was: [block.max_keys]u32 = undefined;
     const before = q.keysOf(r, &was);
-    if (q.runs.items[r].status == .idle) {
-        try q.writeFact(p.status, i.key, statusValue(.active));
-        q.runs.items[r].status = .active;
-        try q.events.append(q.gpa, .{ .instance = i, .what = .started });
+    try q.move(r, changes, starts, ending);
+    q.runs.items[r].status = q.status(q.instanceOf(r));
+    if (ending != null) {
+        try q.unwatch(r);
+    } else if (starts) {
         try q.unwatch(r);
         try q.watchAll(r);
+    } else for (changes) |c| if (c.reach and !p.stages[c.stage].live) try q.unwatchStage(r, c.stage);
+    try q.activate(r, before);
+    if (ending != null) q.release(r);
+}
+
+// The facts and the events of a run's changes: started if it was idle, its stages reached and left, then the latches
+// of what it reached, then its ending. All of them, or none where one cannot be worked out.
+fn move(q: *Quests, r: u32, changes: []const Change, starts: bool, ending: ?u8) Error!void {
+    const i = q.instanceOf(r);
+    const said = q.events.items.len;
+    errdefer q.events.shrinkRetainingCapacity(said);
+    q.begin();
+    defer q.finish();
+    if (starts) {
+        try q.writeFact(q.plan(i.quest).status, i.key, statusValue(.active));
+        try q.events.append(q.gpa, .{ .instance = i, .what = .started });
     }
-    var ending: ?u8 = null;
-    for (changes) |c| {
-        const st = p.stages[c.stage];
-        if (c.reach and st.kind.ends()) {
-            if (ending != null) return error.TwoEndings;
-            ending = c.stage;
-        }
-        if (c.reach) try q.reach(r, c.stage) else try q.leave(r, c.stage);
-    }
+    for (changes) |c| if (c.reach) try q.reach(r, c.stage) else try q.leave(r, c.stage);
     for (changes) |c| if (c.reach) try q.latch(r, c.stage);
     if (ending) |k| try q.end(r, k);
-    try q.activate(r, before);
-    if (ending != null) try q.release(r);
+    try q.ahead.commit();
 }
 
 fn reach(q: *Quests, r: u32, k: u8) Error!void {
@@ -618,7 +722,6 @@ fn reach(q: *Quests, r: u32, k: u8) Error!void {
         .since => |x| if (x.stage == k) try q.writeFact(x.record, i.key, .{ .int = q.readFact(x.fact, i.key).int }),
         else => {},
     };
-    if (!st.live) try q.unwatchStage(r, k);
     const done = try q.effectsOf(r, st);
     try q.events.append(q.gpa, .{ .instance = i, .what = .{ .reached = .{ .stage = .fromRaw(k), .effects = done.effects, .written = done.written } } });
 }
@@ -646,18 +749,16 @@ fn end(q: *Quests, r: u32, k: u8) Error!void {
     const p = q.plan(i.quest);
     const failed = p.stages[k].kind == .fails;
     try q.writeFact(p.status, i.key, statusValue(if (failed) .failed else .done));
-    q.runs.items[r].status = if (failed) .failed else .done;
-    try q.unwatch(r);
     try q.events.append(q.gpa, .{ .instance = i, .what = .{ .ended = .{ .stage = .fromRaw(k), .failed = failed } } });
 }
 
 // A run ended is let go: a repeat quest's instance is only its facts from now on.
-fn release(q: *Quests, r: u32) Error!void {
+fn release(q: *Quests, r: u32) void {
     const x = q.runs.items[r];
     if (!q.loaded.plan.quests[x.quest].repeat) return;
-    q.gpa.free(x.conds);
-    q.runs.items[r] = .{ .quest = x.quest, .key = Value.no_ref, .status = .idle, .conds = &.{}, .used = false };
-    try q.free.append(q.gpa, r);
+    q.gpa.free(x.watched);
+    q.runs.items[r] = .{ .quest = x.quest, .key = Value.no_ref, .status = .idle, .watched = &.{} };
+    q.free.appendAssumeCapacity(r); // `apply` made room
 }
 
 // What reaching a stage does: the effects of its body and of its lines, in order, worked out for the instance, and
@@ -694,7 +795,7 @@ fn context(q: *Quests, a: std.mem.Allocator, r: u32, st: block.Stage) Error!run.
     const x = q.runs.items[r];
     return .{
         .story = q.story,
-        .store = q.store,
+        .store = q.now,
         .host = q.host,
         .call = .{ .flow = run.no_flow, .owners = q.owners, .this = x.key },
         .arena = a,

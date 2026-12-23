@@ -8,6 +8,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - `start` of a quest that `bind` gave its roles watches every stage for the roles it is started with, its first ones
   among them.
+- A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
+  that could not move is tried again at the next step, the others have moved, and what they did is said by the next
+  step. A query that could not answer leaves every condition of its step to be evaluated again.
 
 ## [0.1.1] - 2026-12-20
 
