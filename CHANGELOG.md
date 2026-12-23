@@ -11,6 +11,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
   step. A query that could not answer leaves every condition of its step to be evaluated again.
+- Under a budget nothing is reached until every condition that may have changed is evaluated, so stages whose
+  conditions come to hold together are reached together, and `before` and two endings are the same whatever it is.
 
 ## [0.1.1] - 2026-12-20
 

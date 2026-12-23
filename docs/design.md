@@ -164,8 +164,9 @@ once in riverrun and shared, is data-oriented and incremental:
   by the value at which it flips, in a heap per clock, not by the fact changing; a clock moving wakes only the
   conditions whose moment has come, so a real-time game pays nothing per tick for its thousand timed quests. Facts
   derived from a clock that change rarely (a day, a slot) are ordinary facts.
-- **Budgets.** A host may bound conditions evaluated per step and carry the rest to the next, for frame budgets; the
-  result is the same as an unbounded step taken later.
+- **Budgets.** A host may bound conditions evaluated per step and carry the rest to the next, for frame budgets.
+  Nothing is reached until every condition that may have changed is evaluated, so the result is the same as an
+  unbounded step taken later; a budget smaller than what changes at every step never gets there.
 - **Determinism.** No clock (time is a fact the host sets), no randomness, a fixed evaluation order (by id), so a
   server and a replay reach the same state from the same changes.
 

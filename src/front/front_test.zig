@@ -856,6 +856,33 @@ test "a budget changes when stages are reached, never what" {
     try std.testing.expect(p.quests.reached(i, p.stage("q", "a")) and p.quests.reached(i, p.stage("q", "b")));
 }
 
+test "stages whose conditions come to hold together are reached together, whatever the budget" {
+    for ([_]?u32{ null, 1, 2 }) |budget| {
+        var p: Played = undefined;
+        try p.init(
+            \\facts:
+            \\  go:   bool   (game)
+            \\  stop: bool   (game)
+            \\== q (quest)
+            \\= a   when { go }
+            \\  [stage]
+            \\= b   when { go }
+            \\  [stage]
+            \\= early   when { before(a, b) }
+            \\  [outcome]
+            \\= over    when { stop and not before(a, b) }
+            \\  [fails]
+        , .{ .budget = budget });
+        defer p.deinit();
+        const i = p.quest("q");
+        try p.set("go", .{ .boolean = true });
+        for (0..16) |_| _ = try p.quests.step();
+        // reached in the same round, neither came first
+        try std.testing.expect(p.quests.reached(i, p.stage("q", "a")) and p.quests.reached(i, p.stage("q", "b")));
+        try expect.equal(cairn.Status.active, p.quests.status(i));
+    }
+}
+
 test "a stage keeps its keys from it until the quest ends" {
     var p: Played = undefined;
     try p.init(

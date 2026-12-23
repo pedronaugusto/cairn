@@ -62,8 +62,9 @@ pub const Error = react.Watch.Error || load_.Error || error{
 };
 
 pub const Options = struct {
-    /// The most conditions one step evaluates; null for all that may have changed. A budget changes when a stage
-    /// is reached, never what is.
+    /// The most conditions one step evaluates; null for all that may have changed. Nothing is reached until every
+    /// condition that may have changed is evaluated, over as many steps as that takes, so a budget changes when a
+    /// stage is reached, never what is. One smaller than what changes at every step never gets there.
     budget: ?u32 = null,
 };
 
@@ -570,9 +571,10 @@ pub fn step(q: *Quests) Error!Step {
     while (true) : (rounds += 1) {
         if (rounds == max_rounds) return q.fail(.{ .err = error.NoFixedPoint });
         q.evaluate(&left) catch |e| return q.fail(.{ .err = e, .at = q.watch.met });
+        // the budget spent before every condition was seen: what the seen ones hold waits for the rest
+        if (q.watch.marked.count() > 0) break;
         const moved = q.round(&failed) catch |e| return q.fail(.{ .err = e });
         if (!moved) break;
-        if (left != null and left.? == 0) break;
     }
     if (failed) |f| return q.fail(f);
     q.failed = false;
