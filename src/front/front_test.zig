@@ -684,6 +684,30 @@ test "a builtin read in an int's amount is kept as one read in a condition" {
     try expect.equal(@as(i64, 4), effects[0].change.by);
 }
 
+test "a quest given its roles and then started with others watches every stage for those it was started with" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  dead(person): bool   (game)
+        \\== q (quest)
+        \\facts:
+        \\  who: ref of person   (role)
+        \\= seen   when { dead(who) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.quests.bind(i.quest, &.{.{ .ref = 41 }});
+    _ = try p.quests.start(i.quest, &.{.{ .ref = 42 }});
+    _ = try p.quests.step();
+    try p.memory.setKey(p.fact("dead"), 41, .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.active, p.quests.status(i));
+    try p.memory.setKey(p.fact("dead"), 42, .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
+}
+
 test "two endings reached in one step, where the checker could not tell, are a named error" {
     var p: Played = undefined;
     try p.init(

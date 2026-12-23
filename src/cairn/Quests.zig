@@ -342,6 +342,8 @@ pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     try q.writeFact(p.status, key, statusValue(.active));
     const r = if (p.repeat) try q.newRun(quest.raw(), key) else quest.raw();
     q.runs.items[r].status = .active;
+    // the first stages of a quest bound before it started were watched for the roles it had then
+    try q.unwatch(r);
     try q.watchAll(r);
     try q.queued.append(q.gpa, .{ .instance = i, .what = .started });
     return i;

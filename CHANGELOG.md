@@ -4,6 +4,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- `start` of a quest that `bind` gave its roles watches every stage for the roles it is started with, its first ones
+  among them.
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed
