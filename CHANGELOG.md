@@ -16,8 +16,6 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - The effects of a step are each worked out over what those before them leave, as the host applies them:
   `[a = 1] [b = a]` sets both to 1, where `b` was given what `a` held before the step, and a stage reads what the
   stages said before it do.
-- A `budget` that a step spends to the last leaves what was evaluated to the next step, which finds whether any was
-  left; one no larger than what changes at every step never gets there.
 
 ### Fixed
 

@@ -69,8 +69,7 @@ pub const Error = react.Watch.Error || load_.Error || error{
 pub const Options = struct {
     /// The most conditions one step evaluates; null for all that may have changed. Nothing is reached until every
     /// condition that may have changed is evaluated, over as many steps as that takes, so a budget changes when a
-    /// stage is reached, never what is. One that is all spent leaves what was evaluated to the next step, so one no
-    /// larger than what changes at every step never gets there.
+    /// stage is reached, never what is. One smaller than what changes at every step never gets there.
     budget: ?u32 = null,
 };
 
@@ -719,7 +718,7 @@ pub fn step(q: *Quests) Error!Step {
     while (true) : (rounds += 1) {
         if (rounds == max_rounds) return q.fail(.{ .err = error.NoFixedPoint });
         const all = q.evaluate(&left) catch |e| return q.fail(.{ .err = e, .at = q.watch.met });
-        // the budget spent, maybe before every condition was seen: what the seen ones hold waits for the rest
+        // the budget spent before every condition was seen: what the seen ones hold waits for the rest
         if (!all) break;
         const moved = q.round(&failed) catch |e| return q.fail(.{ .err = e });
         if (!moved) break;
@@ -754,13 +753,11 @@ pub fn bump(q: *Quests, family: []const u8, keyed: []const Value) Error!void {
 // once none is left: the moments they saw are then over, and `happened` has them. Where it fails, what it evaluated is
 // evaluated again.
 fn evaluate(q: *Quests, left: *?u32) Error!bool {
-    const allowed = left.*;
-    q.watch.options.budget = allowed;
+    q.watch.options.budget = left.*;
     const evaluated = try q.watch.evaluate();
     errdefer q.watch.again();
     try q.held.ensureUnusedCapacity(q.gpa, evaluated.len);
-    // fewer than were allowed: no other was marked
-    const all = if (allowed) |n| evaluated.len < n else true;
+    const all = !q.watch.more();
     if (all) {
         try q.takeMoments();
         // before any run moves, so that a stage watched from then on is not brought on by what happened before

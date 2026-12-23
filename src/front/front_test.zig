@@ -1176,6 +1176,31 @@ test "a budget changes when stages are reached, never what" {
     try std.testing.expect(p.quests.reached(i, p.stage("q", "a")) and p.quests.reached(i, p.stage("q", "b")));
 }
 
+test "a budget of exactly what changes at every step reaches stages when an unbounded step does" {
+    for ([_]?u32{ null, 2, 1 }) |budget| {
+        var p: Played = undefined;
+        try p.init(
+            \\facts:
+            \\  hour: int   (game)
+            \\== q (quest)
+            \\= a   when { hour > 2 }
+            \\  [stage]
+            \\= b   when { hour > 3 }
+            \\  [outcome]
+        , .{ .budget = budget });
+        defer p.deinit();
+        const i = p.quest("q");
+        // both conditions read the hour, which moves before every step
+        for (1..9) |hour| {
+            try p.set("hour", .{ .int = @intCast(hour) }); // safe: a few
+            _ = try p.quests.step();
+            // one less, and one of the two is always left
+            const status: cairn.Status = if (budget == 1 or hour < 3) .idle else if (hour == 3) .active else .done;
+            try expect.equal(status, p.quests.status(i));
+        }
+    }
+}
+
 test "stages whose conditions come to hold together are reached together, whatever the budget" {
     for ([_]?u32{ null, 1, 2 }) |budget| {
         var p: Played = undefined;

@@ -175,8 +175,7 @@ once in riverrun and shared, is data-oriented and incremental:
   derived from a clock that change rarely (a day, a slot) are ordinary facts.
 - **Budgets.** A host may bound conditions evaluated per step and carry the rest to the next, for frame budgets.
   Nothing is reached until every condition that may have changed is evaluated, so the result is the same as an
-  unbounded step taken later. A budget all spent may have left some, so the step after says; one no larger than what
-  changes at every step never gets there.
+  unbounded step taken later; a budget smaller than what changes at every step never gets there.
 - **Determinism.** No clock (time is a fact the host sets), no randomness, a fixed evaluation order (by id), so a
   server and a replay reach the same state from the same changes.
 
