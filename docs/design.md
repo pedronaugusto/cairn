@@ -111,7 +111,8 @@ facts (player):
   load.
 - **Starting** is a stage with no `after` whose condition holds, or the host's `start(quest, roles)`; `[start host]`
   leaves it to the host alone, and a repeat quest is only ever started by the host. A quest that starts itself and
-  has roles is listed (`unbound`) so the host can give them first (`bind`); until then it is not watched.
+  has roles is listed (`unbound`) so the host can give them first (`bind`); until then it is not watched. That it was
+  given them is held by its status, not read from their values, so any value of a role's kind can be given.
 
 Built: all of the above.
 
@@ -130,7 +131,8 @@ protocol.
   they cannot disagree with them.
 - What cairn keeps for itself is named with `@` within the quest (`the_stranger.@status`, `@current`,
   `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Like every
-  `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and
+  `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and `bound`
+  last, for one given its roles and not started; and
   `@current` holds a stage, its first before any is reached, naming the current stage only while that stage is
   reached.
 

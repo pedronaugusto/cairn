@@ -18,8 +18,8 @@ const aegis = @import("aegis");
 
 /// The block's name in a compiled story.
 pub const name = "cairn";
-/// Bumped when a record changes; a reader refuses another.
-pub const version: u32 = 1;
+/// Bumped when a record, or what a fact it names holds, changes; a reader refuses another.
+pub const version: u32 = 2;
 
 /// A fact that is not there.
 pub const none16: u16 = 0xFFFF;

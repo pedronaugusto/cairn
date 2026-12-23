@@ -8,6 +8,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - `Quests.Error` has `WrongCount`: a save whose count of a repeat quest's instances is below 0 or past
   `facts.max_keys` is refused by it, in `init`, `restored` and `start`.
+- A quest's `@status` has a fifth value, `bound`, for one that starts itself, was given its roles and has not started;
+  `status` gives `idle` for it. A story is compiled again (the block is version 2), and a quest given its roles in a
+  save made before this, and not started, is listed by `unbound` to be given them again.
 
 ### Fixed
 
@@ -15,6 +18,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   writes a quest's facts all or none.
 - `start` of a quest that `bind` gave its roles watches every stage for the roles it is started with, its first ones
   among them.
+- A quest that starts itself is given any value of a role's kind, a 0 or a false among them, and a role whose int
+  starts past 0 is not taken for given before `bind` gives it.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one
   that could not move is tried again at the next step, the others have moved, and what they did is said by the next
   step. A query that could not answer leaves every condition of its step to be evaluated again.

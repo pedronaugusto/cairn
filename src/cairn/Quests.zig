@@ -323,7 +323,7 @@ fn finish(q: *Quests) void {
     q.answers.store = q.store;
 }
 
-/// Where an instance has got: idle until it starts, then active until it ends.
+/// Where an instance has got: idle until it starts, given its roles by `bind` or not, then active until it ends.
 pub fn status(q: *const Quests, i: Instance) Status {
     const v = q.readFact(q.plan(i.quest).status, i.key).one_of;
     return std.enums.fromInt(Status, v) orelse .idle;
@@ -333,6 +333,9 @@ pub fn status(q: *const Quests, i: Instance) Status {
 fn statusValue(s: Status) Value {
     return .{ .one_of = @backingInt(s) };
 }
+
+// What `@status` holds, past `Status`, for a quest that `bind` gave its roles and that has not started.
+const bound_status: Value = .{ .one_of = @typeInfo(Status).@"enum".field_names.len };
 
 /// Whether the instance has reached the stage.
 pub fn reached(q: *const Quests, i: Instance, stage: StageId) bool {
@@ -409,9 +412,13 @@ pub fn bind(q: *Quests, quest: QuestId, roles: []const Value) Error!void {
     const p = q.plan(quest);
     try q.fits(p, roles);
     if (p.repeat or q.status(.{ .quest = quest }) != .idle) return error.AlreadyStarted;
+    q.begin();
+    defer q.finish();
     for (p.roles, roles) |f, v| try q.writeFact(f, Value.no_ref, v);
+    try q.writeFact(p.status, Value.no_ref, bound_status);
     try q.unwatch(quest.raw());
     try q.watchStarts(quest.raw());
+    try q.ahead.commit();
 }
 
 fn fits(q: *const Quests, p: block.Quest, roles: []const Value) Error!void {
@@ -419,13 +426,9 @@ fn fits(q: *const Quests, p: block.Quest, roles: []const Value) Error!void {
     for (p.roles, roles) |f, v| if (@as(facts.Kind, v) != q.story.fact(.fromRaw(f)).kind) return error.WrongRoles;
 }
 
-// Whether a quest that runs once holds a value for every role.
+// Whether a quest that runs once, and has not started, was given its roles.
 fn bound(q: *const Quests, quest: u32) bool {
-    for (q.loaded.plan.quests[quest].roles) |f| {
-        const v = q.store.get(.fromRaw(f));
-        if (v.eql(.initial(@as(facts.Kind, v)))) return false;
-    }
-    return true;
+    return q.store.get(.fromRaw(q.loaded.plan.quests[quest].status)).eql(bound_status);
 }
 
 fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {

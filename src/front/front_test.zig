@@ -1006,6 +1006,42 @@ test "a quest that starts itself, restored before it started, still starts itsel
     try expect.equal(cairn.Status.done, p.quests.status(p.quest("q")));
 }
 
+test "a quest was given its roles when `bind` gave them, whatever their values" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  day: int   (clock)
+        \\  met: bool   (game)
+        \\== early (quest)
+        \\facts:
+        \\  n: int   (role)
+        \\= seen   when { met and day >= n }
+        \\  [outcome]
+        \\== later (quest)
+        \\facts:
+        \\  n: int from 5 to 10   (role)
+        \\= seen   when { met and day >= n }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const early = p.quest("early");
+    const later = p.quest("later");
+    var out: [2]cairn.QuestId = undefined;
+    try expect.equal(@as(usize, 2), p.quests.unbound(&out).len);
+    try p.quests.bind(early.quest, &.{.{ .int = 0 }});
+    try expect.equal(cairn.Status.idle, p.quests.status(early));
+    // a save restored holds the same: the one given its roles waits for its stages, the other for its roles
+    try p.quests.restored();
+    const unbound = p.quests.unbound(&out);
+    try expect.equal(@as(usize, 1), unbound.len);
+    try expect.equal(later.quest, unbound[0]);
+    try p.set("met", .{ .boolean = true });
+    try p.set("day", .{ .int = 9 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(early));
+    try expect.equal(cairn.Status.idle, p.quests.status(later));
+}
+
 test "the story's dependency index finds the stages that read a fact" {
     var p: Played = undefined;
     try p.init(
