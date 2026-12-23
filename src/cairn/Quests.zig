@@ -388,7 +388,8 @@ pub fn activeSet(q: *const Quests) []const Active.Entry {
 /// Starts a quest with its roles, in the order its `(role)` facts are written: a repeat quest's new instance,
 /// keyed by the next of its count, or the one run of a quest that runs once. Its stages are evaluated at the next
 /// step, which says it started. A repeat quest starts `facts.max_keys` instances, and is refused another:
-/// `error.TooManyKeys`.
+/// `error.TooManyKeys`. A role's value its fact cannot hold is refused by the store's own error, and nothing is written.
+/// After `OutOfMemory`, `restored` builds again what is kept beside the facts.
 pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     const p = q.plan(quest);
     try q.fits(p, roles);
@@ -403,17 +404,19 @@ pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     if (p.repeat) try q.writeFact(p.count, key, .{ .int = @intCast(key) }); // safe: at most max_keys
     for (p.roles, roles) |f, v| try q.writeFact(f, key, v);
     try q.writeFact(p.status, key, statusValue(.active));
+    // the watch borrows a role's text from the facts, so they are written first
+    try q.ahead.commit();
     // the first stages of a quest bound before it started were watched for the roles it had then
     try q.unwatch(r);
     try q.watchAll(r);
-    try q.ahead.commit();
     q.runs.items[r].status = .active;
     const i: Instance = .{ .quest = quest, .key = key };
     q.queued.appendAssumeCapacity(.{ .instance = i, .what = .started });
     return i;
 }
 
-/// Gives a quest that starts itself its roles, after which it starts when one of its first stages is reached.
+/// Gives a quest that starts itself its roles, after which it starts when one of its first stages is reached. Values
+/// are refused, and `OutOfMemory` is met, as by `start`.
 pub fn bind(q: *Quests, quest: QuestId, roles: []const Value) Error!void {
     const p = q.plan(quest);
     try q.fits(p, roles);
@@ -422,14 +425,27 @@ pub fn bind(q: *Quests, quest: QuestId, roles: []const Value) Error!void {
     defer q.finish();
     for (p.roles, roles) |f, v| try q.writeFact(f, Value.no_ref, v);
     try q.writeFact(p.status, Value.no_ref, bound_status);
+    try q.ahead.commit();
     try q.unwatch(quest.raw());
     try q.watchStarts(quest.raw());
-    try q.ahead.commit();
 }
 
+// Whether the quest's role facts can hold `roles`: what the store would refuse is refused before anything is written.
 fn fits(q: *const Quests, p: block.Quest, roles: []const Value) Error!void {
     if (roles.len != p.roles.len) return error.WrongRoles;
-    for (p.roles, roles) |f, v| if (@as(facts.Kind, v) != q.story.fact(.fromRaw(f)).kind) return error.WrongRoles;
+    for (p.roles, roles) |f, v| {
+        const d = q.story.fact(.fromRaw(f));
+        if (@as(facts.Kind, v) != d.kind) return error.WrongRoles;
+        switch (v) {
+            .one_of => |x| if (x >= q.story.items(d.enumeration.?).len) return error.ItemOutOfRange, // a `one of` has its values
+            .set_of => |x| if (x.findLastSet()) |last| {
+                if (last >= q.story.items(d.enumeration.?).len) return error.ItemOutOfRange; // a set has its items
+            },
+            .text => |x| if (x.len > facts.max_text) return error.TextTooLong,
+            .int => |x| if (d.bounds) |b| if (!b.holds(x)) return error.OutOfBounds,
+            .boolean, .ref => {},
+        }
+    }
 }
 
 // Whether a quest that runs once, and has not started, was given its roles.

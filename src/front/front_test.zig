@@ -795,6 +795,50 @@ test "a quest given its roles and then started with others watches every stage f
     try expect.equal(cairn.Status.done, p.quests.status(i));
 }
 
+test "roles their facts cannot hold are refused, and the quest keeps those it had" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  day: int   (clock)
+        \\== q (quest)
+        \\facts:
+        \\  due: int   (role)
+        \\  level: int from 5 to 10   (role)
+        \\= seen   when { day >= due }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.quests.bind(i.quest, &.{ .{ .int = 3 }, .{ .int = 6 } });
+    try expect.failure(error.OutOfBounds, p.quests.start(i.quest, &.{ .{ .int = 9 }, .{ .int = 11 } }));
+    try expect.failure(error.OutOfBounds, p.quests.bind(i.quest, &.{ .{ .int = 9 }, .{ .int = 4 } }));
+    try expect.equal(@as(i64, 3), p.quests.role(i, 0).int);
+    try p.set("day", .{ .int = 3 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
+}
+
+test "a role's words are the quest's own, whatever becomes of those it was given" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  said: text   (game)
+        \\== q (quest)
+        \\facts:
+        \\  word: text   (role)
+        \\= seen   when { said = word }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    var word = "Iris".*;
+    _ = try p.quests.start(i.quest, &.{.{ .text = &word }});
+    @memset(&word, 'x');
+    try p.set("said", .{ .text = "Iris" });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(i));
+}
+
 test "a repeat quest's count that no play comes to is refused by name" {
     var p: Played = undefined;
     try p.init(

@@ -15,7 +15,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 ### Fixed
 
 - A repeat quest's count of instances is held to what it can be before it is counted to or added to, and `start`
-  writes a quest's facts all or none.
+  writes a quest's facts all or none: a role's value its fact cannot hold is refused, by `start` and by `bind`, before
+  anything is written.
 - `start` of a quest that `bind` gave its roles watches every stage for the roles it is started with, its first ones
   among them.
 - A quest that starts itself is given any value of a role's kind, a 0 or a false among them, and a role whose int
