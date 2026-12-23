@@ -180,8 +180,8 @@ step() → events: started · reached(stage, effects) · left(stage) · ended(st
 status · reached · current · role · started · activeSet · journal(instance, out) · lines · say · readers
 ```
 
-Built, with the named errors `TwoEndings`, `NoFixedPoint`, `TooManyInstances`, `WrongRoles`, `AlreadyStarted` and
-`HostNotBound`.
+Built, with the named errors `TwoEndings`, `NoFixedPoint`, `TooManyInstances`, `WrongRoles`, `AlreadyStarted`,
+`WrongCount` and `HostNotBound`.
 
 ## Played without the game
 

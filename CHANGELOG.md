@@ -4,8 +4,15 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- `Quests.Error` has `WrongCount`: a save whose count of a repeat quest's instances is below 0 or past
+  `facts.max_keys` is refused by it, in `init`, `restored` and `start`.
+
 ### Fixed
 
+- A repeat quest's count of instances is held to what it can be before it is counted to or added to, and `start`
+  writes a quest's facts all or none.
 - `start` of a quest that `bind` gave its roles watches every stage for the roles it is started with, its first ones
   among them.
 - A step that returns an error loses nothing. An instance is moved whole, its facts and its effects, or not at all; one

@@ -59,6 +59,8 @@ pub const Error = react.Watch.Error || load_.Error || error{
     NoFixedPoint,
     /// More than `max_runs` instances at once.
     TooManyInstances,
+    /// The facts hold a repeat quest's count of instances below 0, or past the `facts.max_keys` a fact is kept for.
+    WrongCount,
 };
 
 pub const Options = struct {
@@ -360,6 +362,13 @@ pub fn started(q: *const Quests, quest: QuestId) u64 {
     return @intCast(@max(0, q.store.get(.fromRaw(p.count)).int)); // safe: a count is never negative
 }
 
+// How many instances a repeat quest has started, where its facts hold a count it can have come to.
+fn counted(q: *const Quests, p: block.Quest) error{WrongCount}!u64 {
+    const n = q.store.get(.fromRaw(p.count)).int;
+    if (n < 0 or n > facts.max_keys) return error.WrongCount;
+    return @intCast(n); // safe: checked above
+}
+
 /// The active set: every key an active instance keeps active now, valid until the next step.
 pub fn activeSet(q: *const Quests) []const Active.Entry {
     return q.active.list.items;
@@ -369,25 +378,29 @@ pub fn activeSet(q: *const Quests) []const Active.Entry {
 
 /// Starts a quest with its roles, in the order its `(role)` facts are written: a repeat quest's new instance,
 /// keyed by the next of its count, or the one run of a quest that runs once. Its stages are evaluated at the next
-/// step, which says it started.
+/// step, which says it started. A repeat quest starts `facts.max_keys` instances, and is refused another:
+/// `error.TooManyKeys`.
 pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     const p = q.plan(quest);
     try q.fits(p, roles);
-    var key: u64 = Value.no_ref;
-    if (p.repeat) {
-        const n = q.store.get(.fromRaw(p.count)).int + 1;
-        try q.store.set(.fromRaw(p.count), .{ .int = n });
-        key = @intCast(n); // safe: a count starts at 1
-    } else if (q.status(.{ .quest = quest }) != .idle) return error.AlreadyStarted;
-    const i: Instance = .{ .quest = quest, .key = key };
+    if (!p.repeat and q.status(.{ .quest = quest }) != .idle) return error.AlreadyStarted;
+    const key = if (p.repeat) (try q.counted(p)) + 1 else Value.no_ref;
+    if (p.repeat and key > facts.max_keys) return error.TooManyKeys;
+    try q.queued.ensureUnusedCapacity(q.gpa, 1);
+    const r = if (p.repeat) try q.newRun(quest.raw(), key) else quest.raw();
+    errdefer if (p.repeat) q.abandon(r);
+    q.begin();
+    defer q.finish();
+    if (p.repeat) try q.writeFact(p.count, key, .{ .int = @intCast(key) }); // safe: at most max_keys
     for (p.roles, roles) |f, v| try q.writeFact(f, key, v);
     try q.writeFact(p.status, key, statusValue(.active));
-    const r = if (p.repeat) try q.newRun(quest.raw(), key) else quest.raw();
-    q.runs.items[r].status = .active;
     // the first stages of a quest bound before it started were watched for the roles it had then
     try q.unwatch(r);
     try q.watchAll(r);
-    try q.queued.append(q.gpa, .{ .instance = i, .what = .started });
+    try q.ahead.commit();
+    q.runs.items[r].status = .active;
+    const i: Instance = .{ .quest = quest, .key = key };
+    q.queued.appendAssumeCapacity(.{ .instance = i, .what = .started });
     return i;
 }
 
@@ -416,6 +429,8 @@ fn bound(q: *const Quests, quest: u32) bool {
 }
 
 fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {
+    // letting it go must not fail
+    try q.free.ensureUnusedCapacity(q.gpa, 1);
     const stages = q.loaded.plan.quests[quest].stages.len;
     const watched = try q.gpa.alloc(Watched, stages);
     errdefer q.gpa.free(watched);
@@ -428,6 +443,13 @@ fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {
     };
     q.runs.items[at] = r;
     return at;
+}
+
+// Lets go of a run that could not start. One whose conditions cannot be let go stays, and never moves.
+fn abandon(q: *Quests, r: u32) void {
+    q.runs.items[r].status = .done;
+    q.unwatch(r) catch return;
+    q.release(r);
 }
 
 // ---------------------------------------------------------------- watching
@@ -499,8 +521,9 @@ fn rebuild(q: *Quests) Error!void {
             try q.resumeRun(@intCast(i), .{ .quest = quest }); // safe: at most max_quests
             continue;
         }
+        const n = try q.counted(p);
         var key: u64 = 1;
-        while (key <= q.started(quest)) : (key += 1) {
+        while (key <= n) : (key += 1) {
             if (q.status(.{ .quest = quest, .key = key }) != .active) continue;
             const r = try q.newRun(@intCast(i), key); // safe: at most max_quests
             try q.resumeRun(r, .{ .quest = quest, .key = key });
@@ -760,7 +783,7 @@ fn release(q: *Quests, r: u32) void {
     if (!q.loaded.plan.quests[x.quest].repeat) return;
     q.gpa.free(x.watched);
     q.runs.items[r] = .{ .quest = x.quest, .key = Value.no_ref, .status = .idle, .watched = &.{} };
-    q.free.appendAssumeCapacity(r); // `apply` made room
+    q.free.appendAssumeCapacity(r); // `apply` or `newRun` made room
 }
 
 // What reaching a stage does: the effects of its body and of its lines, in order, worked out for the instance, and

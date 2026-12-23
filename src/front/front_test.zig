@@ -714,6 +714,28 @@ test "a quest given its roles and then started with others watches every stage f
     try expect.equal(cairn.Status.done, p.quests.status(i));
 }
 
+test "a repeat quest's count that no play comes to is refused by name" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  day: int   (clock)
+        \\== bounty (quest)
+        \\  [repeat]
+        \\= over   when { day > 3 }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const quest = p.quest("bounty").quest;
+    try p.set("bounty.@count", .{ .int = -5 });
+    try expect.failure(error.WrongCount, p.quests.start(quest, &.{}));
+    try p.set("bounty.@count", .{ .int = facts.max_keys });
+    try expect.failure(error.TooManyKeys, p.quests.start(quest, &.{}));
+    try expect.equal(@as(i64, facts.max_keys), p.memory.get(p.fact("bounty.@count")).int);
+    try p.set("bounty.@count", .{ .int = std.math.maxInt(i64) });
+    try expect.failure(error.WrongCount, p.quests.start(quest, &.{}));
+    try expect.failure(error.WrongCount, p.quests.restored());
+}
+
 test "two endings reached in one step, where the checker could not tell, are a named error" {
     var p: Played = undefined;
     try p.init(
