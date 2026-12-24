@@ -289,8 +289,8 @@ cairn's pass runs inside riverrun's check, with riverrun's diagnostics:
 - **stuck quests:** a state the story can reach from which no outcome or failure can ever be is reported with the
   way there (`once fate is dead`). Conditions are formulas over booleans, a `one of` holding a value and a set
   holding an item, each moving only as the story's effects can move it (the game's any way); ints, queries and
-  builtins are free atoms, so what depends on them is unknown and never reported; past 64 atoms or 32,768 states
-  a quest is left unknown;
+  builtins are free atoms, so what depends on them is unknown and never reported; past 64 atoms, 64 values a
+  condition holds at once, or 32,768 states a quest is left unknown;
 - **endings that can hold together**, refused where neither reads a free atom; the runtime refuses the rest
   (`TwoEndings`);
 - activation keys against the host's manifest of things of the kind `activation`;

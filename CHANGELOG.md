@@ -32,6 +32,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   starts past 0 is not taken for given before `bind` gives it.
 - A quest whose facts could not be declared, for its name is too long or the story has as many facts as it may, is told
   as that; the checker crashed.
+- A condition nested so deep that it holds more than 64 values at once is left undecided by the check, and refused by
+  the compiler; the checker crashed.
 - A stage is watched however many `since` and `before` its condition joins.
 - A block whose stage calls `since` or `before` over another quest's stages, or reads a role as a fact of another kind
   than the quest's, is refused when it is loaded: `error.NotThisStory`.

@@ -28,6 +28,8 @@ const Span = riverrun.syntax.Span;
 
 /// The most atoms a quest's conditions are decided over.
 pub const max_atoms = 64;
+/// The most values a formula holds at once as it is worked out: a condition nested deeper is left unknown.
+pub const max_depth = 64;
 /// The most atoms two endings are tried together over.
 pub const max_together = 20;
 /// The most states a quest's model explores before it is left unknown.
@@ -79,11 +81,28 @@ pub fn valuesOf(atoms: []const Atom, i: usize) u64 {
     return bits;
 }
 
-/// `e`, typed by the checker, as a formula over `atoms`; error.TooMany past max_atoms.
+/// `e`, typed by the checker, as a formula over `atoms`; error.TooMany past max_atoms, or past the max_depth a formula
+/// is worked out within.
 pub fn formula(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, e: *const ast.Expr) error{ OutOfMemory, TooMany }!Formula {
     var out: std.ArrayList(Op) = .empty;
     try into(arena, checked, atoms, e, &out);
+    if (depth(out.items) > max_depth) return error.TooMany;
     return out.items;
+}
+
+// How many values `f` holds at once, at most, as `holds` works it out.
+fn depth(f: Formula) usize {
+    var n: usize = 0;
+    var most: usize = 0;
+    for (f) |op| switch (op) {
+        .atom, .yes, .no => {
+            n += 1;
+            most = @max(most, n);
+        },
+        .not => {},
+        .both, .either => n -= 1,
+    };
+    return most;
 }
 
 fn into(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, e: *const ast.Expr, out: *std.ArrayList(Op)) error{ OutOfMemory, TooMany }!void {
@@ -159,9 +178,9 @@ fn compared(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Ato
     return try atoms.index(arena, .{ .is = .{ .fact = f, .value = v, .of = @intCast(values.len) } }); // safe: an enumeration holds at most max_items
 }
 
-/// Whether `f` holds where atom `i` is bit `i` of `bits`.
+/// Whether `f`, which `formula` gave, holds where atom `i` is bit `i` of `bits`.
 pub fn holds(f: Formula, bits: u64) bool {
-    var stack: [64]bool = undefined;
+    var stack: [max_depth]bool = undefined;
     var n: usize = 0;
     for (f) |op| switch (op) {
         .atom => |i| {

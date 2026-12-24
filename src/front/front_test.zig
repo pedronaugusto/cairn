@@ -575,6 +575,20 @@ test "a sum in a condition is an atom free to be either: nothing is decided from
     try stuck.only(.err, 5, 4, "`q` can get stuck once `dead` holds: no outcome or failure can be reached from there");
 }
 
+test "a condition nested as deep as one is written is never decided past what holds its values" {
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll("facts:\n  m: bool   (game)\n== q (quest)\n= done   when { ");
+    // two values wait at each of the 32 parentheses an expression nests, and the innermost is the 65th
+    for (0..32) |_| try w.writeAll("m or m and (");
+    try w.writeAll("m");
+    for (0..32) |_| try w.writeAll(")");
+    try w.writeAll(" }\n  [outcome]\n");
+    // the checker has nothing to say of it; a compiled story holds 64 values at once, so cairn's pass refuses it
+    try expect.failure(error.PassFailed, build(text.written()));
+}
+
 test "a stage nothing can reach is said, and a quest that never ends" {
     var b = try build(
         \\facts:
