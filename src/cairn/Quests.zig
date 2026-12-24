@@ -254,8 +254,7 @@ fn deinitRuns(q: *Quests) void {
     q.watch.deinit();
 }
 
-// What answers cairn's builtins: the loaded plan and the store, where they stay while the quests move.
-/// What a builtin's answer reads: the plan, the facts and the story.
+/// What a builtin's answer reads: the plan, the facts and the story, where they stay while the quests move.
 pub const Answers = struct { loaded: *const load_.Loaded, store: facts.Store, story: *const story_.Story };
 
 /// What answers cairn's builtins (`since`, `before`) in the story's own conditions and words, for a session that
@@ -1046,7 +1045,7 @@ fn activate(q: *Quests, r: u32, before: ?[]const u32) Error!void {
     const i = q.instanceOf(r);
     const old = before orelse &.{};
     for (old) |t| if (std.mem.findScalar(u32, now, t) == null) {
-        if (try q.active.take(q.gpa, i, t)) |key| try q.events.append(q.gpa, .{ .instance = i, .what = .{ .deactivated = key } });
+        if (q.active.take(i, t)) |key| try q.events.append(q.gpa, .{ .instance = i, .what = .{ .deactivated = key } });
     };
     for (now) |t| if (std.mem.findScalar(u32, old, t) == null) {
         const key: Active.Key = .{ .handle = q.host.refs[t], .name = q.story.thing(t).id };

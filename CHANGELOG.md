@@ -15,6 +15,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   before this, a `since` counted from 1 or more answers one more, and one counted from 0 counts from the load.
 - `Quests.Error` has `HostStarts`: `bind` for a quest that never starts itself, a `[start host]` or a repeat quest, is
   refused by it, where a `[start host]` quest was taken for given its roles. Its roles are given by `start`.
+- `Active.take` takes no allocator and cannot fail.
 - The effects of a step are each worked out over what those before them leave, as the host applies them:
   `[a = 1] [b = a]` sets both to 1, where `b` was given what `a` held before the step, and a stage reads what the
   stages said before it do.

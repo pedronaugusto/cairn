@@ -46,9 +46,8 @@ pub fn give(a: *Active, gpa: std.mem.Allocator, i: Instance, thing: u32, key: Ke
     return true;
 }
 
-/// Takes the key away; the key it was, or null when the instance kept it active not.
-pub fn take(a: *Active, gpa: std.mem.Allocator, i: Instance, thing: u32) error{OutOfMemory}!?Key {
-    _ = gpa;
+/// Takes the key away; the key it was, or null when the instance did not keep it active.
+pub fn take(a: *Active, i: Instance, thing: u32) ?Key {
     const kv = a.at.fetchRemove(placeOf(i, thing)) orelse return null;
     const at = kv.value;
     const key = a.list.items[at].key;
@@ -70,9 +69,9 @@ test "keys are given and taken, each once an instance" {
     try std.testing.expect(!try a.give(gpa, one, 3, .{ .handle = 30, .name = "pin" }));
     try std.testing.expect(try a.give(gpa, two, 3, .{ .handle = 30, .name = "pin" }));
     try std.testing.expect(try a.give(gpa, two, 4, .{ .handle = 40, .name = "gate" }));
-    try expect.equal(@as(u64, 30), (try a.take(gpa, one, 3)).?.handle);
-    try expect.equal(@as(?Key, null), try a.take(gpa, one, 3));
+    try expect.equal(@as(u64, 30), a.take(one, 3).?.handle);
+    try expect.equal(@as(?Key, null), a.take(one, 3));
     try expect.equal(@as(usize, 2), a.list.items.len);
-    try expect.equal(@as(u64, 40), (try a.take(gpa, two, 4)).?.handle);
+    try expect.equal(@as(u64, 40), a.take(two, 4).?.handle);
     try std.testing.expect(a.list.items[0].instance.eql(two));
 }
