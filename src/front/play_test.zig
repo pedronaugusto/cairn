@@ -2,7 +2,8 @@
 //! into cairn given as the play's commands: any script of them, good and bad,
 //! gives a transcript and a named ending; what cairn asks while it works out a
 //! news is told under that news; an error in a stage's effects is placed at
-//! the effect that met it; a stage a quest inherits is told as the quest's.
+//! the effect that met it; a stage a quest inherits is told as the quest's; a
+//! moment set is seen by the story's rules and by its quests.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
@@ -264,6 +265,47 @@ test "a stage a quest inherits from shared rules never starts it: a quest that s
     _ = try tools.script.run(gpa, &told.writer, &t, &p, &.{.{ .text = ":wait 2" }});
     try std.testing.expect(std.mem.find(u8, told.written(), "! started q") == null);
     try std.testing.expect(std.mem.find(u8, told.written(), "q.shut") == null);
+}
+
+test "a moment set in a play is seen by the story's rules and by its quests, each time it is" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var m, var out = try tools.Manuscript.build(gpa, &.{.{ .path = "q.river", .text =
+        \\facts:
+        \\  rang: bool   (moment)
+        \\  heard: int
+        \\== bells (rules)
+        \\= answer   when { happened(rang) }
+        \\  [heard += 1]
+        \\== door (quest)
+        \\= opened   when { happened(rang) }
+        \\  [stage]
+        \\  The door opens.
+        \\= entered   when { opened and happened(rang) }
+        \\  [outcome]
+        \\  Somebody comes in.
+        \\== a
+        \\+ Wait.
+        \\  -> a
+        \\
+    }}, joined, .development);
+    defer m.deinit();
+    defer if (out) |*o| o.deinit(gpa);
+    const compiled = &(out orelse return error.TestStoryRefused);
+    var loaded: tools.walk.Loaded = undefined;
+    try loaded.init(gpa, compiled.graph, compiled.words);
+    defer loaded.deinit();
+    var p: tools.Play = undefined;
+    try p.init(gpa, &loaded, .{ .start = loaded.story.sectionNamed("a").?, .running = joined.running });
+    defer p.deinit();
+    const t: tools.transcript.Transcript = .{ .play = &p, .files = m.files, .where = &compiled.where };
+    var told: std.Io.Writer.Allocating = .init(a);
+    const ending = try tools.script.run(gpa, &told.writer, &t, &p, &.{ .{ .text = ":set rang = true" }, .{ .text = ":set rang = true" }, .{ .text = ":facts heard" } });
+    try expect.equal(tools.script.Ending.waiting, ending);
+    const first = std.mem.find(u8, told.written(), "! rule bells.answer\n  [heard += 1]\n! started door\n! reached door.opened\n  The door opens.\n") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.find(u8, told.written()[first..], "! rule bells.answer\n  [heard += 1]\n! reached door.entered\n  Somebody comes in.\n! ended door.entered\n") != null);
+    try std.testing.expect(std.mem.endsWith(u8, told.written(), "  heard = 2\n"));
 }
 
 test "a stage a quest inherits from shared rules is told as that quest's, by its name" {

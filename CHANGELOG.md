@@ -54,6 +54,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   that could not answer leaves every condition of its step to be evaluated again.
 - What a stage does reads the value of the `(moment)` that brought it on, `[heard = noise]`, at once and when its
   instance could move only later; it read the value the moment starts at.
+- A quest sees a `(moment)` that the story's rules see too, whichever are stepped first, in a game and in
+  `riverrun play`: the first to step ended it for the other, so in a play a quest never saw one.
+  `Quests` kept and never stepped keep every moment on: let them go with `deinit`.
 - A stage a `(moment)` brought on in a step that met two endings is reached once they come apart, and does what it
   does; it was lost with them.
 - A text role that is not UTF-8 is refused by `start` and `bind` with `NotUtf8`, before anything is written.

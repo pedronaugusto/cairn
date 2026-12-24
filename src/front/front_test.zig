@@ -1150,6 +1150,99 @@ test "a moment kept for a quest that could not move is no other's, and goes with
     try expect.equal(@as(i64, 0), s.events[1].what.reached.effects[0].set.value.int);
 }
 
+test "the story's rules and its quests each see a moment once, whichever steps first" {
+    for ([_]bool{ true, false }) |rules_first| {
+        var p: Played = undefined;
+        try p.init(
+            \\facts:
+            \\  rang:  int    (moment)
+            \\  go:    bool   (game)
+            \\  heard: int
+            \\  late:  int
+            \\== bells (rules)
+            \\= answer   when { happened(rang) }
+            \\  [heard += 1]
+            \\== door (quest)
+            \\= opened    when { happened(rang) }
+            \\  [stage]
+            \\  [heard = rang]
+            \\= entered   when { opened and happened(rang) }
+            \\  [outcome]
+            \\== watchman (quest)
+            \\= woken     when { go }
+            \\  [outcome]
+            \\  [late = rang]
+        , .{});
+        defer p.deinit();
+        var rules: runtime.react.Rules = try .init(gpa, &p.story, p.memory.store(), &p.host, &p.owners, .{});
+        defer rules.deinit();
+        const door = p.quest("door");
+        try expect.equal(@as(usize, 0), (try rules.step()).len);
+        _ = try p.quests.step();
+        try p.set("rang", .{ .int = 3 });
+        if (rules_first) {
+            // they step twice before the quests do once, and fire once
+            try expect.equal(@as(usize, 1), (try rules.step()).len);
+            try expect.equal(@as(usize, 0), (try rules.step()).len);
+        }
+        const s = try p.quests.step();
+        try expect.equal(@as(i64, 3), s.events[1].what.reached.effects[0].set.value.int);
+        // one ring brings on one stage, held on in the facts for the rules or not
+        try std.testing.expect(p.quests.reached(door, p.stage("door", "opened")));
+        try expect.equal(cairn.Status.active, p.quests.status(door));
+        try expect.equal(@as(i64, if (rules_first) 0 else 3), p.memory.get(p.fact("rang")).int);
+        // and what a stage does once the quests have seen it reads it as over
+        try p.set("go", .{ .boolean = true });
+        const woken = try p.quests.step();
+        try expect.equal(@as(i64, 0), woken.events[1].what.reached.effects[0].set.value.int);
+        try expect.equal(cairn.Status.active, p.quests.status(door));
+        if (!rules_first) try expect.equal(@as(usize, 1), (try rules.step()).len);
+        try expect.equal(@as(i64, 0), p.memory.get(p.fact("rang")).int);
+        // over for both: the next ring is seen by both
+        try expect.equal(@as(usize, 0), (try rules.step()).len);
+        _ = try p.quests.step();
+        try p.set("rang", .{ .int = 1 });
+        if (rules_first) try expect.equal(@as(usize, 1), (try rules.step()).len);
+        _ = try p.quests.step();
+        if (!rules_first) try expect.equal(@as(usize, 1), (try rules.step()).len);
+        try expect.equal(cairn.Status.done, p.quests.status(door));
+        try expect.equal(@as(i64, 0), p.memory.get(p.fact("rang")).int);
+    }
+}
+
+test "quests built again while a moment is on see it anew, and the rules see it once" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts (world):
+        \\  rang: bool   (moment)
+        \\facts (life):
+        \\  answered: bool
+        \\== bells (rules)
+        \\= answer   when { happened(rang) }
+        \\  [answered = true]
+        \\== door (quest)
+        \\  [scope life]
+        \\= opened   when { happened(rang) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    var rules: runtime.react.Rules = try .init(gpa, &p.story, p.memory.store(), &p.host, &p.owners, .{});
+    defer rules.deinit();
+    const door = p.quest("door");
+    try p.set("rang", .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(door));
+    // the life gone back to its start, in a world where the bell rings on for the rules
+    p.memory.reset(p.memory.schema.scopeNamed("life").?);
+    try p.quests.restored();
+    try expect.equal(cairn.Status.idle, p.quests.status(door));
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(door));
+    try std.testing.expect(p.memory.get(p.fact("rang")).boolean);
+    try expect.equal(@as(usize, 1), (try rules.step()).len);
+    try std.testing.expect(!p.memory.get(p.fact("rang")).boolean);
+}
+
 test "the effects of a step are each worked out over what those before them leave" {
     var p: Played = undefined;
     try p.init(

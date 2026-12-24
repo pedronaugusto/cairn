@@ -133,8 +133,9 @@ arena: *std.heap.ArenaAllocator,
 loaded: load_.Loaded,
 /// On `arena`, so a builtin's answer finds it however `Quests` moves.
 answers: *Answers,
-/// The facts as cairn reads them, and where it writes its own: the host's store, or while what a run does is worked
-/// out, `seen` and `kept`.
+/// The facts as cairn reads them, and where it writes its own: the watch's view of the host's store (a moment the
+/// quests have seen is over there, though the store holds it on for the story's rules) and that store, or while what a
+/// run does is worked out, `seen` and `kept`.
 now: facts.Store,
 to: facts.Store,
 /// What a run's move writes, handed to the host's store once none of it can fail.
@@ -183,7 +184,8 @@ fn userOf(r: u32, k: u8) u32 {
 }
 
 /// The quests of `s` over `store`, as its facts hold them: a new game's, or a save's. The story, store, host and
-/// owners outlive it.
+/// owners outlive it. A `(moment)` waits for the quests as it does for the story's rules, in whichever order the host
+/// steps them, so they are stepped as the facts change, or let go with `deinit`.
 pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, host: *const run.Host, owners: *const [facts.max_scopes]u64, options: Options) Error!Quests {
     if (!host.serves(s)) return error.HostNotBound;
     const arena = try gpa.create(std.heap.ArenaAllocator);
@@ -218,6 +220,7 @@ pub fn init(gpa: std.mem.Allocator, s: *const story_.Story, store: facts.Store, 
     errdefer q.watch_arena.deinit();
     q.watch = try .init(gpa, s, store, host, owners, .{ .builtins = q.builtins() });
     errdefer q.deinitRuns();
+    q.finish();
     try q.rebuild();
     // the plan moves with `q`: what answers the builtins holds its own copy
     const kept = try arena.allocator().create(load_.Loaded);
@@ -264,7 +267,8 @@ pub fn builtins(q: *const Quests) run.Builtins {
 }
 
 /// After the host restored the facts (a save loaded, a moment gone back to): everything cairn keeps beside the
-/// facts is built again from them. Nothing is said of it: the active set is what `active` gives now.
+/// facts is built again from them. Nothing is said of it: the active set is what `active` gives now. A `(moment)` still
+/// on, which the story's rules have yet to see, is seen at the next step, though the quests had seen it before.
 pub fn restored(q: *Quests) Error!void {
     const watch: react.Watch = try .init(q.gpa, q.story, q.store, q.host, q.owners, .{ .builtins = q.builtins() });
     q.deinitRuns();
@@ -278,6 +282,7 @@ pub fn restored(q: *Quests) Error!void {
     q.held = .empty;
     q.pending = .empty;
     q.happened = .empty;
+    q.finish();
     try q.rebuild();
 }
 
@@ -350,7 +355,7 @@ fn writeFact(q: *Quests, raw: u16, key: u64, v: Value) Error!void {
 // or `finish` forgets it.
 fn begin(q: *Quests) void {
     _ = q.move_arena.reset(.retain_capacity);
-    q.kept = .init(q.store, q.move_arena.allocator());
+    q.kept = .init(q.watch.view(), q.move_arena.allocator());
     q.seen = .init(q.kept.store(), q.move_arena.allocator());
     q.to = q.kept.store();
     q.now = q.seen.store();
@@ -359,17 +364,18 @@ fn begin(q: *Quests) void {
 
 fn finish(q: *Quests) void {
     q.to = q.store;
-    q.now = q.store;
-    q.answers.store = q.store;
+    q.now = q.watch.view();
+    q.answers.store = q.now;
 }
 
 // ---------------------------------------------------------------- the moments
 
-// Takes what the story's moments hold now, which every condition that reads one has seen.
+// Takes what the story's moments hold now, which every condition that reads one has seen: a moment seen before, and
+// held on in the store for another watch, is over here, and is not taken again.
 fn takeMoments(q: *Quests) Error!void {
     q.happened.clearRetainingCapacity();
     for (q.loaded.happenings) |f| {
-        const v = q.store.get(f);
+        const v = q.now.get(f);
         if (v.eql(q.story.fact(f).start())) continue;
         try q.happened.append(q.gpa, .{ .fact = f, .value = try run.eval.own(q.step_arena.allocator(), v) });
     }
@@ -778,8 +784,8 @@ pub fn bump(q: *Quests, family: []const u8, keyed: []const Value) Error!void {
 }
 
 // Evaluates the conditions that may have changed, as many as the budget left allows, and holds what each says. True
-// once none is left: the moments they saw are then over, and `happened` has them. Where it fails, what it evaluated is
-// evaluated again.
+// once none is left: the moments they saw are then over for the quests, and `happened` has them. Where it fails, what
+// it evaluated is evaluated again.
 fn evaluate(q: *Quests, left: *?u32) Error!bool {
     q.watch.options.budget = left.*;
     const evaluated = try q.watch.evaluate();
@@ -1113,7 +1119,7 @@ pub fn say(q: *Quests, words: *const story_.Strings, i: Instance, stage: StageId
     const st = q.plan(i.quest).stages[stage.raw()];
     const cx: run.eval.Context = .{
         .story = q.story,
-        .store = q.store,
+        .store = q.now,
         .host = q.host,
         .call = .{ .flow = run.no_flow, .owners = q.owners, .this = i.key },
         .arena = a,

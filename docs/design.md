@@ -164,7 +164,10 @@ once in riverrun and shared, is data-oriented and incremental:
   one step are each worked out over what those before them leave (riverrun's `facts.Ahead`), so a host that applies
   them in order gets what was written: `[a = 1] [b = a]` sets both.
 - **A moment is seen once.** The conditions that read a `(moment)` are all evaluated, then it is over, then instances
-  move: what they do reads the value the moment held, and a stage watched from then on waits for the next one.
+  move: what they do reads the value the moment held, and a stage watched from then on waits for the next one. The
+  story's rules see the same moment by a watch of their own, before the quests or after: riverrun's store holds it
+  until both have, and for the quests it is over once they have seen it (`Watch.view`, which cairn reads the facts
+  through). So a host steps both in the order it likes and hands nothing between them.
 - **A step that fails loses nothing.** What an instance does in a round (its facts, its effects, its ending) is worked
   out over the store before any of it is written, so an error leaves that instance where it was, to be tried again at
   the next step; the others move, and what they did is kept until a step can say it. A stage a `(moment)` brought on is
