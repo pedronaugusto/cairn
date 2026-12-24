@@ -1357,7 +1357,7 @@ test "a save survives a patch: a stage whose condition now holds is reached at t
     defer saved.deinit();
     const life = old.memory.schema.scopeNamed("life").?;
     try facts.snapshot.write(&old.memory, &saved.writer, life, old.story.hash());
-    // the patch fixes `found` and adds `noticed`; the save is restored under it with no migration
+    // the patch fixes `found` and adds `recalled`; the save is restored under it with no migration
     var new: Played = undefined;
     try new.init(after_patch, .{});
     defer new.deinit();
@@ -1368,6 +1368,64 @@ test "a save survives a patch: a stage whose condition now holds is reached at t
     try expect.equal(cairn.Status.active, new.quests.status(new.quest("q")));
     _ = try new.quests.step();
     try expect.equal(cairn.Status.done, new.quests.status(new.quest("q")));
+}
+
+test "a `since` and a `before` a patch adds count from the save it finds, not from the start of the game" {
+    const accepted =
+        \\facts (life):
+        \\  met: bool   (game)
+        \\  day: int   (clock)
+        \\== q (quest)
+        \\  [scope life]
+        \\= accepted  when { met }
+        \\  [stage]
+        \\= done      when { day > 100 }
+        \\  [outcome]
+        \\
+    ;
+    const added =
+        \\= late      when { since(accepted, day) > 3 }
+        \\  [fails]
+        \\= asked     when { day > 90 }
+        \\  [stage]
+        \\= first     when { before(accepted, asked) }
+        \\  [stage]
+        \\= last      when { before(asked, accepted) }
+        \\  [stage]
+        \\
+    ;
+    var old: Played = undefined;
+    try old.init(accepted, .{});
+    defer old.deinit();
+    try old.set("met", .{ .boolean = true });
+    try old.set("day", .{ .int = 38 });
+    _ = try old.quests.step();
+    try old.set("day", .{ .int = 40 });
+    _ = try old.quests.step();
+    var saved: std.Io.Writer.Allocating = .init(gpa);
+    defer saved.deinit();
+    try facts.snapshot.write(&old.memory, &saved.writer, old.memory.schema.scopeNamed("life").?, old.story.hash());
+    var new: Played = undefined;
+    try new.init(accepted ++ added, .{});
+    defer new.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    _ = try facts.snapshot.read(&new.memory, arena.allocator(), new.memory.schema.scopeNamed("life").?, new.story.hash(), saved.written());
+    try new.quests.restored();
+    const q = new.quest("q");
+    _ = try new.quests.step();
+    try expect.equal(cairn.Status.active, new.quests.status(q));
+    // accepted, and `asked` never: the one came before the other
+    try std.testing.expect(new.quests.reached(q, new.stage("q", "first")));
+    try std.testing.expect(!new.quests.reached(q, new.stage("q", "last")));
+    // three days from the save are not more than three, whether it is saved and restored again meanwhile
+    try new.set("day", .{ .int = 43 });
+    try new.quests.restored();
+    _ = try new.quests.step();
+    try expect.equal(cairn.Status.active, new.quests.status(q));
+    try new.set("day", .{ .int = 44 });
+    _ = try new.quests.step();
+    try expect.equal(cairn.Status.failed, new.quests.status(q));
 }
 
 test "a quest that starts itself, restored before it started, still starts itself" {

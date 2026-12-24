@@ -24,6 +24,21 @@ pub const version: u32 = 2;
 /// A fact that is not there.
 pub const none16: u16 = 0xFFFF;
 
+/// What a `since`'s record holds until its stage is reached: what an int starts at, so a record a save knows nothing
+/// of, for a patch added the `since`, is told from one taken.
+pub const not_taken: i64 = 0;
+
+/// What a `since`'s record holds once its stage is reached while its fact held `value`: never `not_taken`, for what is
+/// 0 or more is kept one on. The greatest an int holds is kept as the one before it.
+pub fn recordOf(value: i64) i64 {
+    return if (value < 0) value else value +| 1;
+}
+
+/// What a `since`'s fact held where `record`, which is not `not_taken`, was taken.
+pub fn countsFrom(record: i64) i64 {
+    return if (record < 0) record else record - 1;
+}
+
 /// The most stages a quest has, its own and those it inherits.
 pub const max_stages = 256;
 /// The most roles a quest is given.
@@ -116,7 +131,8 @@ pub const RoleRead = struct { fact: u16, role: u8 };
 pub const Call = union(enum) {
     /// Another package's, or none.
     none,
-    /// `since(stage, fact)`: how far `fact` moved since the stage was reached, which `record` keeps.
+    /// `since(stage, fact)`: how far `fact` moved since the stage was reached, when it held what `record` keeps
+    /// (`recordOf`), or `not_taken`.
     since: struct { quest: u32, stage: u8, fact: u16, record: u16 },
     /// `before(a, b)`: whether `a` was reached while `b` was not, which `latch` keeps.
     before: struct { quest: u32, a: u8, b: u8, latch: u16 },
@@ -347,6 +363,14 @@ const Reader = struct {
         return c;
     }
 };
+
+test "what a `since` counts from reads back from its record, which never says it was not taken" {
+    for ([_]i64{ std.math.minInt(i64), -2, -1, 0, 1, 2, std.math.maxInt(i64) - 1 }) |value| {
+        try std.testing.expect(recordOf(value) != not_taken);
+        try expect.equal(value, countsFrom(recordOf(value)));
+    }
+    try expect.equal(@as(i64, std.math.maxInt(i64) - 1), countsFrom(recordOf(std.math.maxInt(i64))));
+}
 
 test "a plan reads back as it was written" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);

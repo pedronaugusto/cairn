@@ -11,6 +11,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A quest's `@status` has a fifth value, `bound`, for one that starts itself, was given its roles and has not started;
   `status` gives `idle` for it. A story is compiled again (the block is version 2), and a quest given its roles in a
   save made before this, and not started, is listed by `unbound` to be given them again.
+- What a `since` counts from is kept one on when it is 0 or more, so that 0 says it was not taken. In a save made
+  before this, a `since` counted from 1 or more answers one more, and one counted from 0 counts from the load.
 - `Quests.Error` has `HostStarts`: `bind` for a quest that never starts itself, a `[start host]` or a repeat quest, is
   refused by it, where a `[start host]` quest was taken for given its roles. Its roles are given by `start`.
 - The effects of a step are each worked out over what those before them leave, as the host applies them:
@@ -19,6 +21,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Fixed
 
+- A `since` a patch adds over a stage a save had reached counts from the load, where it counted from 0 and a deadline
+  failed at once a quest accepted days before; a `before(a, b)` it adds holds where the save reached `a` and never `b`.
 - A repeat quest's count of instances is held to what it can be before it is counted to or added to, and `start`
   writes a quest's facts all or none: a role's value its fact cannot hold is refused, by `start` and by `bind`, before
   anything is written.

@@ -70,8 +70,8 @@ facts (player):
   is not a gate unless the condition says so.
 - **Since a stage:** `since(stage, fact)` is how far an int fact has moved since the stage was reached (cairn
   records its value then; 0 before), so counting from acceptance needs no arithmetic in the language: `when {
-  since(accepted, wolves_killed) >= 10 }`, and over a `(clock)` fact a relative deadline, `fails when {
-  since(accepted, day) > 3 }`, which waits in the clock's heap as the clock itself does (riverrun's
+  since(accepted, wolves_killed) >= 10 }`, and over a `(clock)` fact a relative deadline, a stage tagged `[fails]`
+  `when { since(accepted, day) > 3 }`, which waits in the clock's heap as the clock itself does (riverrun's
   `Builtin.moves`).
 - **Order:** `before(a, b)` holds once stage `a` was reached while `b` was not; reached in the same step, neither
   came first. cairn latches it when `a` is reached, so "you told her before he found out" needs no arithmetic.
@@ -128,11 +128,14 @@ protocol.
 
 - **A save survives a patch.** Stages are restored by name; a stage whose condition holds is reached on the first
   evaluation after loading, so a patch that fixes a quest's condition repairs old saves without a migration. A
-  current stage the patch took away falls back to the last stage written that is reached.
+  current stage the patch took away falls back to the last stage written that is reached. A `since` the patch added
+  over a stage the save had reached counts from the load, for the save does not know what its fact held then; a
+  `before(a, b)` holds where `a` was reached and `b` never was, and not where both were, or where `b` is live.
 - **The active set and the journal are derived,** never saved: recomputed from the facts on load (`restored`), so
   they cannot disagree with them.
 - What cairn keeps for itself is named with `@` within the quest (`the_stranger.@status`, `@current`,
-  `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Like every
+  `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Where a `since`
+  counts from is kept one on when it is 0 or more, so the 0 its fact starts at says it was not taken. Like every
   `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and `bound`
   last, for one given its roles and not started; and `@current` holds a stage, its first before any is reached, naming
   the current stage only while that stage is reached.
@@ -405,7 +408,7 @@ millions of instances are many stores' thousands.
 
 - **A calendar game** (Persona's kind). The date and time slot are facts of the game's calendar (tide's, or the
   host's own); a deadline is a failure
-  (`fails when { day > may_5 and not heart_stolen }`); a bond's ranks are stages over its points and the free slots,
+  (a `[fails]` stage `when { day > may_5 and not heart_stolen }`); a bond's ranks are stages over its points and the free slots,
   each rank's scene a riverrun section; requests are repeatable quests. What the day offers is the active set.
 - **A story-driven role-playing game** (a JRPG's main line and side quests, or one of many endings). Chapters are
   quests whose outcomes start the next; side quests read the main line's stages; endings are outcomes over

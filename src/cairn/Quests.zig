@@ -658,6 +658,7 @@ fn resumeRun(q: *Quests, r: u32, i: Instance) Error!void {
     switch (s) {
         .active => {
             try q.repairCurrent(i);
+            try q.repairRecords(i);
             try q.watchAll(r);
             try q.activate(r, null);
         },
@@ -677,6 +678,23 @@ fn repairCurrent(q: *Quests, i: Instance) Error!void {
     }
 }
 
+// A save that reached a stage before a patch counted from it holds no record of it: `since` counts from now, and
+// `before(a, b)` holds where `b` was never reached. Of a live `b`, which may have been reached and left, and of two
+// both reached, the save cannot say which came first, and `before` does not hold.
+fn repairRecords(q: *Quests, i: Instance) Error!void {
+    const stages = q.plan(i.quest).stages;
+    for (q.loaded.calls[i.quest.raw()]) |ci| switch (q.loaded.plan.calls[ci]) {
+        .none => {},
+        .since => |x| if (q.reached(i, .fromRaw(x.stage)) and q.readFact(x.record, i.key).int == block.not_taken) {
+            try q.writeFact(x.record, i.key, .{ .int = block.recordOf(q.readFact(x.fact, i.key).int) });
+        },
+        .before => |x| {
+            if (stages[x.b].live or q.reached(i, .fromRaw(x.b)) or !q.reached(i, .fromRaw(x.a))) continue;
+            if (!q.readFact(x.latch, i.key).boolean) try q.writeFact(x.latch, i.key, .{ .boolean = true });
+        },
+    };
+}
+
 // ---------------------------------------------------------------- the builtins
 
 fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context) error{BuiltinFailed}!Value {
@@ -688,8 +706,9 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
         .since => |x| {
             const p = plan_.quests[x.quest];
             if (!readIn(a.story, a.store, p.stages[x.stage].fact, cx.this).boolean) return .{ .int = 0 };
-            const now = readIn(a.story, a.store, x.fact, cx.this).int;
-            return .{ .int = now -| readIn(a.story, a.store, x.record, cx.this).int };
+            const record = readIn(a.story, a.store, x.record, cx.this).int;
+            if (record == block.not_taken) return .{ .int = 0 };
+            return .{ .int = readIn(a.story, a.store, x.fact, cx.this).int -| block.countsFrom(record) };
         },
         .before => |x| return .{ .boolean = readIn(a.story, a.store, x.latch, cx.this).boolean },
     }
@@ -895,7 +914,7 @@ fn reach(q: *Quests, r: u32, k: u8) Error!void {
     if (p.current != block.none16) try q.writeFact(p.current, i.key, .{ .one_of = k });
     // what `since` counts from this stage is its fact's value now
     for (q.loaded.calls[i.quest.raw()]) |ci| switch (q.loaded.plan.calls[ci]) {
-        .since => |x| if (x.stage == k) try q.writeFact(x.record, i.key, .{ .int = q.readFact(x.fact, i.key).int }),
+        .since => |x| if (x.stage == k) try q.writeFact(x.record, i.key, .{ .int = block.recordOf(q.readFact(x.fact, i.key).int) }),
         else => {},
     };
     const done = try q.effectsOf(r, st);
