@@ -720,8 +720,8 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
 /// One that fails loses nothing: an instance whose move failed is where it was, to be tried again at the next step,
 /// the others have moved, and the next step says what they did. Where that one fails too, it says what both did, and
 /// the one after it returns the error. A stage a `(moment)` brought on is still reached once its instance can move,
-/// though the moment is over, and its effects read what the moment held; two endings moments brought together are over
-/// with them. After `OutOfMemory`, `restored` builds again what is kept beside the facts.
+/// though the moment is over, and its effects read what the moment held; an ending a moment brought beside another is
+/// over with it. After `OutOfMemory`, `restored` builds again what is kept beside the facts.
 pub fn step(q: *Quests) Error!Step {
     q.met = null;
     if (!q.failed) q.events.clearRetainingCapacity();
@@ -843,15 +843,21 @@ fn round(q: *Quests, failed: *?Met) error{OutOfMemory}!bool {
             moved = true;
         } else |e| {
             if (failed.* == null) failed.* = .{ .err = e, .at = q.met };
-            if (e != error.TwoEndings) try q.keepMoments(changes[0].run);
-            const moments = q.loaded.moments[q.runs.items[changes[0].run].quest];
+            const quest = q.runs.items[changes[0].run].quest;
+            const collided = e == error.TwoEndings;
+            var keeps = !collided;
             for (changes) |c| {
                 const w = &q.runs.items[c.run].watched[c.stage];
                 w.holds = c.reach;
-                // two endings that moments brought together are over with them: owed, they would never come apart
-                if (c.reach and moments[c.stage] and e != error.TwoEndings) w.owed = true;
+                // an ending a moment brought beside another is over with it: owed, the two would never come apart
+                const over = collided and q.loaded.plan.quests[quest].stages[c.stage].kind.ends();
+                if (c.reach and q.loaded.moments[quest][c.stage] and !over) {
+                    w.owed = true;
+                    keeps = true;
+                }
                 q.held.appendAssumeCapacity(userOf(c.run, c.stage)); // it was held before this round
             }
+            if (keeps) try q.keepMoments(changes[0].run);
         }
     }
     return moved;

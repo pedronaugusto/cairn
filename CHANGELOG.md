@@ -47,6 +47,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   that could not answer leaves every condition of its step to be evaluated again.
 - What a stage does reads the value of the `(moment)` that brought it on, `[heard = noise]`, at once and when its
   instance could move only later; it read the value the moment starts at.
+- A stage a `(moment)` brought on in a step that met two endings is reached once they come apart, and does what it
+  does; it was lost with them.
 - A text role that is not UTF-8 is refused by `start` and `bind` with `NotUtf8`, before anything is written.
 - Under a budget nothing is reached until every condition that may have changed is evaluated, so stages whose
   conditions come to hold together are reached together, and `before` and two endings are the same whatever it is.

@@ -997,6 +997,56 @@ test "a stage a moment brought on is reached once its effect can be worked out, 
     try expect.equal(@as(i64, 5), s.events[1].what.reached.effects[0].set.value.int);
 }
 
+test "a stage a moment brought on is reached once two endings beside it come apart" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  rang:  int   (moment)
+        \\  x:     int   (game)
+        \\  heard: int
+        \\== q (quest)
+        \\= rung   when { happened(rang) }
+        \\  [stage]
+        \\  [heard = rang]
+        \\= won    when { x > 5 }
+        \\  [outcome]
+        \\= lost   when { x > 4 }
+        \\  [fails]
+    , .{});
+    defer p.deinit();
+    const q = p.quest("q");
+    try p.set("rang", .{ .int = 3 });
+    try p.set("x", .{ .int = 9 });
+    try expect.failure(error.TwoEndings, p.quests.step());
+    try p.set("x", .{ .int = 5 });
+    const s = try p.quests.step();
+    try expect.equal(cairn.Status.failed, p.quests.status(q));
+    try std.testing.expect(p.quests.reached(q, p.stage("q", "rung")));
+    const rung = s.events[1].what.reached;
+    try expect.equal(p.stage("q", "rung"), rung.stage);
+    try expect.equal(@as(i64, 3), rung.effects[0].set.value.int);
+}
+
+test "an ending a moment brought beside another is over with the moment" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  rang:  bool   (moment)
+        \\  x:     int   (game)
+        \\== q (quest)
+        \\= rung   when { rang }
+        \\  [outcome]
+        \\= lost   when { x > 4 }
+        \\  [fails]
+    , .{});
+    defer p.deinit();
+    try p.set("rang", .{ .boolean = true });
+    try p.set("x", .{ .int = 9 });
+    try expect.failure(error.TwoEndings, p.quests.step());
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.failed, p.quests.status(p.quest("q")));
+}
+
 test "what a stage does reads the moment that brought it on, at once or when it can move" {
     for ([_]bool{ false, true }) |late| {
         var p: Played = undefined;
