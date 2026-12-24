@@ -1508,6 +1508,76 @@ test "a `since` and a `before` a patch adds count from the save it finds, not fr
     try expect.equal(cairn.Status.failed, new.quests.status(q));
 }
 
+test "the journal of a quest that ended reads what a patch adds, counted from the save" {
+    const before =
+        \\facts (life):
+        \\  met: bool   (game)
+        \\  day: int   (clock)
+        \\== q (quest)
+        \\  [scope life]
+        \\= accepted  when { met }
+        \\  [stage]
+        \\= done      when { day > 5 }
+        \\  [outcome]
+        \\== errand (quest)
+        \\  [repeat] [scope life]
+        \\= accepted  when { met }
+        \\  [stage]
+        \\= done      when { day > 5 }
+        \\  [outcome]
+        \\
+    ;
+    const after =
+        \\facts (life):
+        \\  met: bool   (game)
+        \\  day: int   (clock)
+        \\== q (quest)
+        \\  [scope life]
+        \\= accepted  when { met }
+        \\  [stage]
+        \\  It was {since(accepted, day)} days ago.
+        \\= done      when { day > 5 }
+        \\  [outcome]
+        \\== errand (quest)
+        \\  [repeat] [scope life]
+        \\= accepted  when { met }
+        \\  [stage]
+        \\  It was {since(accepted, day)} days ago.
+        \\= done      when { day > 5 }
+        \\  [outcome]
+        \\
+    ;
+    var old: Played = undefined;
+    try old.init(before, .{});
+    defer old.deinit();
+    const errand = try old.quests.start(old.quest("errand").quest, &.{});
+    try old.set("met", .{ .boolean = true });
+    _ = try old.quests.step();
+    try old.set("day", .{ .int = 9 });
+    _ = try old.quests.step();
+    try expect.equal(cairn.Status.done, old.quests.status(old.quest("q")));
+    try expect.equal(cairn.Status.done, old.quests.status(errand));
+    var saved: std.Io.Writer.Allocating = .init(gpa);
+    defer saved.deinit();
+    try facts.snapshot.write(&old.memory, &saved.writer, old.memory.schema.scopeNamed("life").?, old.story.hash());
+    var new: Played = undefined;
+    try new.init(after, .{});
+    defer new.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    _ = try facts.snapshot.read(&new.memory, arena.allocator(), new.memory.schema.scopeNamed("life").?, new.story.hash(), saved.written());
+    try new.quests.restored();
+    try new.set("day", .{ .int = 12 });
+    const words: runtime.story.Strings = try .init(new.built.compiled.?.words, .{});
+    for ([_]struct { []const u8, u64 }{ .{ "q", facts.Value.no_ref }, .{ "errand", errand.key } }) |of| {
+        const i: cairn.Instance = .{ .quest = new.quest(of[0]).quest, .key = of[1] };
+        const accepted = new.stage(of[0], "accepted");
+        var texts: [1]runtime.story.TextId = undefined;
+        const said = try new.quests.say(&words, i, accepted, new.quests.lines(i.quest, accepted, &texts)[0], .{});
+        try std.testing.expectEqualStrings("It was 3 days ago.", said);
+    }
+}
+
 test "a quest that starts itself, restored before it started, still starts itself" {
     var p: Played = undefined;
     try p.init(

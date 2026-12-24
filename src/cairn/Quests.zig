@@ -643,9 +643,14 @@ fn rebuild(q: *Quests) Error!void {
         const n = try q.counted(p);
         var key: u64 = 1;
         while (key <= n) : (key += 1) {
-            if (q.status(.{ .quest = quest, .key = key }) != .active) continue;
+            const at: Instance = .{ .quest = quest, .key = key };
+            // one that ended is only its facts, which its journal still reads
+            if (q.status(at) != .active) {
+                try q.repair(at);
+                continue;
+            }
             const r = try q.newRun(@intCast(i), key); // safe: at most max_quests
-            try q.resumeRun(r, .{ .quest = quest, .key = key });
+            try q.resumeRun(r, at);
         }
     }
 }
@@ -654,16 +659,21 @@ fn rebuild(q: *Quests) Error!void {
 fn resumeRun(q: *Quests, r: u32, i: Instance) Error!void {
     const s = q.status(i);
     q.runs.items[r].status = s;
+    try q.repair(i);
     switch (s) {
         .active => {
-            try q.repairCurrent(i);
-            try q.repairRecords(i);
             try q.watchAll(r);
             try q.activate(r, null);
         },
         .idle => if (q.plan(i.quest).starts_itself and (q.plan(i.quest).roles.len == 0 or q.bound(r))) try q.watchStarts(r),
         .done, .failed => {},
     }
+}
+
+// What a patch left a save without, for an instance that ended as for one active: its journal is read either way.
+fn repair(q: *Quests, i: Instance) Error!void {
+    try q.repairCurrent(i);
+    try q.repairRecords(i);
 }
 
 // A save whose current stage a patch took away, or never had one: the last stage written that is reached.

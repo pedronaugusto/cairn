@@ -24,6 +24,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - A `since` a patch adds over a stage a save had reached counts from the load, where it counted from 0 and a deadline
   failed at once a quest accepted days before; a `before(a, b)` it adds holds where the save reached `a` and never `b`.
+- A quest that had ended is mended at the load as an active one is, for its journal is still read: its current stage,
+  where a patch took it away, and the `since` and `before` a patch added.
 - A repeat quest's count of instances is held to what it can be before it is counted to or added to, and `start`
   writes a quest's facts all or none: a role's value its fact cannot hold is refused, by `start` and by `bind`, before
   anything is written.

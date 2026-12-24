@@ -130,7 +130,8 @@ protocol.
   evaluation after loading, so a patch that fixes a quest's condition repairs old saves without a migration. A
   current stage the patch took away falls back to the last stage written that is reached. A `since` the patch added
   over a stage the save had reached counts from the load, for the save does not know what its fact held then; a
-  `before(a, b)` holds where `a` was reached and `b` never was, and not where both were, or where `b` is live.
+  `before(a, b)` holds where `a` was reached and `b` never was, and not where both were, or where `b` is live. A
+  quest that ended is mended so too, for its journal is still read.
 - **The active set and the journal are derived,** never saved: recomputed from the facts on load (`restored`), so
   they cannot disagree with them.
 - What cairn keeps for itself is named with `@` within the quest (`the_stranger.@status`, `@current`,
