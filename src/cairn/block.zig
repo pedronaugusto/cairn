@@ -28,15 +28,23 @@ pub const none16: u16 = 0xFFFF;
 /// of, for a patch added the `since`, is told from one taken.
 pub const not_taken: i64 = 0;
 
-/// What a `since`'s record holds once its stage is reached while its fact held `value`: never `not_taken`, for what is
-/// 0 or more is kept one on. The greatest an int holds is kept as the one before it.
+// What a record holds for a 0, and for the least an int holds, whose place that takes.
+const zero: i64 = std.math.minInt(i64);
+const least: i64 = zero + 1;
+
+/// What a `since`'s record holds once its stage is reached while its fact held `value`: the value, but for 0, which
+/// says `not_taken` and is kept as the least an int holds. That one is kept as the one after it.
 pub fn recordOf(value: i64) i64 {
-    return if (value < 0) value else value +| 1;
+    return switch (value) {
+        0 => zero,
+        zero => least,
+        else => value,
+    };
 }
 
 /// What a `since`'s fact held where `record`, which is not `not_taken`, was taken.
 pub fn countsFrom(record: i64) i64 {
-    return if (record < 0) record else record - 1;
+    return if (record == zero) 0 else record;
 }
 
 /// The most stages a quest has, its own and those it inherits.
@@ -365,11 +373,14 @@ const Reader = struct {
 };
 
 test "what a `since` counts from reads back from its record, which never says it was not taken" {
-    for ([_]i64{ std.math.minInt(i64), -2, -1, 0, 1, 2, std.math.maxInt(i64) - 1 }) |value| {
+    for ([_]i64{ std.math.minInt(i64) + 1, -2, -1, 0, 1, 2, std.math.maxInt(i64) }) |value| {
         try std.testing.expect(recordOf(value) != not_taken);
         try expect.equal(value, countsFrom(recordOf(value)));
+        // a record is what the fact held, but for the 0 that would say it was not taken
+        if (value != 0) try expect.equal(value, recordOf(value));
     }
-    try expect.equal(@as(i64, std.math.maxInt(i64) - 1), countsFrom(recordOf(std.math.maxInt(i64))));
+    // the least an int holds stands for that 0, and is counted from as the one after it
+    try expect.equal(@as(i64, std.math.minInt(i64) + 1), countsFrom(recordOf(std.math.minInt(i64))));
 }
 
 test "a plan reads back as it was written" {

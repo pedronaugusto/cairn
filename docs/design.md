@@ -135,10 +135,10 @@ protocol.
   they cannot disagree with them.
 - What cairn keeps for itself is named with `@` within the quest (`the_stranger.@status`, `@current`,
   `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Where a `since`
-  counts from is kept one on when it is 0 or more, so the 0 its fact starts at says it was not taken. Like every
-  `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and `bound`
-  last, for one given its roles and not started; and `@current` holds a stage, its first before any is reached, naming
-  the current stage only while that stage is reached.
+  counts from is kept as the least an int holds when it is 0, so the 0 its fact starts at says it was not taken. Like
+  every `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and
+  `bound` last, for one given its roles and not started; and `@current` holds a stage, its first before any is reached,
+  naming the current stage only while that stage is reached.
 
 Built.
 
@@ -407,9 +407,9 @@ millions of instances are many stores' thousands.
 ## Shapes it serves
 
 - **A calendar game** (Persona's kind). The date and time slot are facts of the game's calendar (tide's, or the
-  host's own); a deadline is a failure
-  (a `[fails]` stage `when { day > may_5 and not heart_stolen }`); a bond's ranks are stages over its points and the free slots,
-  each rank's scene a riverrun section; requests are repeatable quests. What the day offers is the active set.
+  host's own); a deadline is a failure (a `[fails]` stage `when { day > may_5 and not heart_stolen }`); a bond's
+  ranks are stages over its points and the free slots, each rank's scene a riverrun section; requests are repeatable
+  quests. What the day offers is the active set.
 - **A story-driven role-playing game** (a JRPG's main line and side quests, or one of many endings). Chapters are
   quests whose outcomes start the next; side quests read the main line's stages; endings are outcomes over
   everything the player did.

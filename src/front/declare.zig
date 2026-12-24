@@ -1,13 +1,13 @@
 //! The facts a quest keeps, declared by its section as the story's own are:
 //! each stage, true once it is reached, its own and those it inherits from
 //! shared rules; its status and its current stage; what each `since` and
-//! `before` in its conditions records; and for a repeat quest, how many
-//! instances it has started. All are the game's, written by cairn, in the
-//! scope the quest's `scope` names, and within the quest: `the_stranger.named`
-//! to the rest of the story, `named` inside it. Those cairn keeps for itself
-//! start with `@`, so no writer names them. A repeat quest is kept per a
-//! thing of its own kind, so riverrun keys every fact it declares within it
-//! by the instance.
+//! `before` in its conditions, its journal's words and its effects records;
+//! and for a repeat quest, how many instances it has started. All are the
+//! game's, written by cairn, in the scope the quest's `scope` names, and
+//! within the quest: `the_stranger.named` to the rest of the story, `named`
+//! inside it. Those cairn keeps for itself start with `@`, so no writer
+//! names them. A repeat quest is kept per a thing of its own kind, so
+//! riverrun keys every fact it declares within it by the instance.
 
 const std = @import("std");
 const riverrun = @import("riverrun-compiler");
