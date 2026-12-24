@@ -332,7 +332,7 @@ ABI will carry, and slices valid until the next step, which a C caller copies as
   where they repeat (`Kind.per`); tag values judged where they are written.
 - **A section's own facts and roles:** `facts:` under its heading, `(role)` among them.
 - **Extension blocks** in the compiled story: a named, versioned block a package owns (`cairn`), beside the graph,
-  validated by its owner's reader, its conditions checked as riverrun's are (`Story.condition`).
+  validated by its owner's reader, its conditions checked as riverrun's are (`Story.conditions`).
 - **A `ref` fact type:** an opaque 64-bit handle the host owns, declared with a kind (`ref of person`), compared and
   stored, never inspected. Any engine's entities, items and places reach stories through it.
 - **`(clock)` facts:** an int the host only advances, which the checker and the evaluator may treat as monotonic,

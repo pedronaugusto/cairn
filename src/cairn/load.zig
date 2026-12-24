@@ -41,7 +41,8 @@ pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
     const plan = try block.read(arena, found.bytes);
     if (plan.calls.len != s.len(.builtins)) return error.NotThisStory;
     if (plan.readers.starts.len != 0 and plan.readers.starts.len != s.len(.facts) + 1) return error.NotThisStory;
-    for (plan.quests) |q| try quest(s, q);
+    var conditions: Conditions = .{ .arena = arena, .story = s.conditions() };
+    for (plan.quests) |q| try quest(s, &conditions, q);
     for (plan.calls) |c| try call(s, plan, c);
     const calls = try arena.alloc(std.ArrayList(u32), plan.quests.len);
     @memset(calls, .empty);
@@ -79,7 +80,20 @@ fn fact(s: *const story.Story, raw: u16, kind: ?facts.Kind, keyed: ?bool) Error!
     return .fromRaw(raw);
 }
 
-fn quest(s: *const story.Story, q: block.Quest) Error!void {
+// The conditions the block names, each checked once: every quest that inherits a stage from shared rules names its
+// condition again, and riverrun counts the terms of those it is asked of.
+const Conditions = struct {
+    arena: std.mem.Allocator,
+    story: story.Conditions,
+    shared: std.AutoHashMapUnmanaged(block.Range, void) = .empty,
+
+    fn check(c: *Conditions, st: block.Stage) Error!void {
+        if (st.inherited and (try c.shared.getOrPut(c.arena, st.when)).found_existing) return;
+        c.story.check(.{ .start = st.when.start, .len = st.when.len }) catch return error.NotThisStory;
+    }
+};
+
+fn quest(s: *const story.Story, conditions: *Conditions, q: block.Quest) Error!void {
     if (q.section >= s.len(.sections) or s.section(.fromRaw(q.section)).kind != .other) return error.NotThisStory;
     const per: ?bool = q.repeat;
     const status = s.fact(try fact(s, q.status, .one_of, per));
@@ -94,7 +108,7 @@ fn quest(s: *const story.Story, q: block.Quest) Error!void {
     for (q.stages) |st| {
         if (st.section >= s.len(.sections)) return error.NotThisStory;
         _ = try fact(s, st.fact, .boolean, per);
-        s.condition(.{ .start = st.when.start, .len = st.when.len }) catch return error.NotThisStory;
+        try conditions.check(st);
         for (st.active) |t| if (t >= s.len(.things)) return error.NotThisStory;
         for (st.keeps) |t| if (t >= s.len(.things)) return error.NotThisStory;
         // what a stage reads a role as takes the value the quest was given for it

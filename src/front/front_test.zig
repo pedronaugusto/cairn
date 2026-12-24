@@ -614,6 +614,26 @@ test "a shared stage is inherited by every quest with its roles, of their kinds"
     try b.only(.err, 9, 4, "`pelts` inherits `abandoned` from `everyone`, whose `giver` is not the same kind of thing as its own");
 }
 
+test "a shared stage's long condition loads however many quests inherit it" {
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll("facts:\n");
+    for (0..33) |i| try w.print("  m{d}: bool   (game)\n", .{i});
+    // 65 terms, and eight quests that name them
+    try w.writeAll("== always (quest rules)\n= all   when { m0");
+    for (1..33) |i| try w.print(" and m{d}", .{i});
+    try w.writeAll(" }\n  [stage]\n");
+    for (0..8) |i| try w.print("== q{d} (quest)\n  [follows always]\n= done   when {{ m0 }}\n  [outcome]\n", .{i});
+    var p: Played = undefined;
+    try p.init(text.written(), .{});
+    defer p.deinit();
+    try expect.equal(@as(usize, 2), p.quests.quests()[7].stages.len);
+    try p.set("m0", .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(p.quest("q7")));
+}
+
 test "a watched condition asks only queries that say what they read" {
     var b = try build(
         \\extern:
