@@ -67,9 +67,10 @@ pub const Error = react.Watch.Error || load_.Error || error{
 };
 
 pub const Options = struct {
-    /// The most conditions one step evaluates; null for all that may have changed. Nothing is reached until every
-    /// condition that may have changed is evaluated, over as many steps as that takes, so a budget changes when a
-    /// stage is reached, never what is. One smaller than what changes at every step never gets there.
+    /// The most conditions one step evaluates, at least one; null for all that may have changed. Nothing is reached
+    /// until every condition that may have changed is evaluated, over as many steps as that takes, so a budget
+    /// changes when a stage is reached, never what is. One smaller than what changes at every step never gets
+    /// there.
     budget: ?u32 = null,
 };
 
@@ -746,7 +747,7 @@ pub fn step(q: *Quests) Error!Step {
     q.queued.clearRetainingCapacity();
     // the host's facts may have changed since the last: what the effects still to be said leave is worked out anew
     q.emitted = null;
-    var left = q.options.budget;
+    var left: ?u32 = if (q.options.budget) |b| @max(1, b) else null;
     var failed: ?Met = null;
     var rounds: u32 = 0;
     while (true) : (rounds += 1) {
@@ -756,6 +757,8 @@ pub fn step(q: *Quests) Error!Step {
         if (!all) break;
         const moved = q.round(&failed) catch |e| return q.fail(.{ .err = e });
         if (!moved) break;
+        // the budget spent to the last: what the move changed is evaluated in the next step
+        if (left == 0) break;
     }
     if (failed) |f| return q.fail(f);
     q.failed = false;
@@ -783,9 +786,9 @@ pub fn bump(q: *Quests, family: []const u8, keyed: []const Value) Error!void {
     try q.watch.bump(family, keyed);
 }
 
-// Evaluates the conditions that may have changed, as many as the budget left allows, and holds what each says. True
-// once none is left: the moments they saw are then over for the quests, and `happened` has them. Where it fails, what
-// it evaluated is evaluated again.
+// Evaluates the conditions that may have changed, as many as the budget left (one at least) allows, and holds what
+// each says. True once none is left: the moments they saw are then over for the quests, and `happened` has them.
+// Where it fails, what it evaluated is evaluated again.
 fn evaluate(q: *Quests, left: *?u32) Error!bool {
     q.watch.options.budget = left.*;
     const evaluated = try q.watch.evaluate();
