@@ -143,19 +143,19 @@ const Context = struct {
     }
 
     fn compileRow(c: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| try c.compile();
+        for (0..@intCast(units)) |_| try c.compile();
     }
 
     fn loadRow(c: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| try c.load();
+        for (0..@intCast(units)) |_| try c.load();
     }
 
     // A dialogue choice: five facts change, then a step.
     fn choice(c: *Context, units: u64) WorkloadError!void {
         const m = &c.memory.?;
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             for (0..5) |_| {
-                const f = c.world[next(&c.seed) % c.world.len];
+                const f = c.world[@intCast(next(&c.seed) % c.world.len)]; // safe: below the list's length
                 try m.set(f, .{ .boolean = !m.get(f).boolean });
             }
             std.mem.doNotOptimizeAway((try c.quests.?.step()).events.len);
@@ -164,7 +164,7 @@ const Context = struct {
 
     // A pickup: one item's stamp bumped, then a step.
     fn pickup(c: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             const item = 1 + next(&c.seed) % c.size.items;
             try c.quests.?.bump("stock", &.{.{ .ref = item }});
             std.mem.doNotOptimizeAway((try c.quests.?.step()).events.len);
@@ -172,7 +172,7 @@ const Context = struct {
     }
 
     fn idle(c: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| std.mem.doNotOptimizeAway((try c.quests.?.step()).events.len);
+        for (0..@intCast(units)) |_| std.mem.doNotOptimizeAway((try c.quests.?.step()).events.len);
     }
 };
 
