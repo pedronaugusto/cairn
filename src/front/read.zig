@@ -86,7 +86,7 @@ pub fn read(arena: std.mem.Allocator, checked: *const check.Checked) error{OutOf
     };
     for (checked.sections, 0..) |s, i| {
         const id = sym.idOf(sym.SectionId, i);
-        if (written.isQuest(s)) try r.quests.append(arena, try r.quest(id));
+        if (written.isQuest(s)) if (try r.quest(id)) |q| try r.quests.append(arena, q);
         if (written.isRules(s)) for (s.parts, 0..) |_, k| {
             _ = try r.shape(id, @intCast(k)); // safe: a section's parts number at most a u16
         };
@@ -110,22 +110,23 @@ const Reader = struct {
     }
 
     // A fact the quest declares within it, by its name there.
-    fn own(r: *const Reader, q: sym.Section, name: []const u8) ?sym.FactId {
-        var buf: [512]u8 = undefined;
-        const full = std.mem.print(&buf, "{s}.{s}", .{ q.name, name }) catch return null;
+    fn own(r: *const Reader, q: sym.Section, name: []const u8) error{OutOfMemory}!?sym.FactId {
+        const full = try r.a.print("{s}.{s}", .{ q.name, name });
         const named = r.checked.value_names.map.get(.{ .module = q.module, .name = full }) orelse return null;
         return if (named == .fact) named.fact else null;
     }
 
-    fn quest(r: *Reader, id: sym.SectionId) error{OutOfMemory}!Quest {
+    // Null where the checker could not declare what the quest keeps, more facts than a story holds: it said so.
+    fn quest(r: *Reader, id: sym.SectionId) error{OutOfMemory}!?Quest {
         const s = r.checked.sections[id.raw()];
+        const status = try r.own(s, written.status) orelse return null;
         const roles = try r.rolesOf(id);
         try r.together(s);
         var stages: std.ArrayList(Stage) = .empty;
         for (s.parts, 0..) |_, k| {
             const k16: u16 = @intCast(k); // safe: a section's parts number at most a u16
             var st = try r.shape(id, k16) orelse continue;
-            st.fact = r.own(s, st.name) orelse continue;
+            st.fact = try r.own(s, st.name) orelse continue;
             st.roles = try r.identity(roles);
             try stages.append(r.a, st);
         }
@@ -142,24 +143,17 @@ const Reader = struct {
             .section = id,
             .repeat = written.repeats(s.node),
             .starts_itself = written.startsItself(s.node),
-            .status = r.own(s, written.status).?, // declared for every quest
-            .current = r.own(s, written.current),
-            .count = r.count(s),
+            .status = status,
+            .current = try r.own(s, written.current),
+            // declared for the story, not within the quest: its name is the quest's all the same
+            .count = if (written.repeats(s.node)) try r.own(s, written.count) else null,
             .roles = roles,
             .stages = stages.items,
             .calls = try r.calls(s, stages.items),
         };
     }
 
-    fn count(r: *const Reader, s: sym.Section) ?sym.FactId {
-        if (!written.repeats(s.node)) return null;
-        var buf: [512]u8 = undefined;
-        const full = std.mem.print(&buf, "{s}.{s}", .{ s.name, written.count }) catch return null;
-        const named = r.checked.value_names.map.get(.{ .module = s.module, .name = full }) orelse return null;
-        return if (named == .fact) named.fact else null;
-    }
-
-    // The quest's roles in the order written, and its own facts kept with its stages, in one scope.
+    // The quest's roles in the order written, as many as a quest is given.
     fn rolesOf(r: *Reader, id: sym.SectionId) error{OutOfMemory}![]const sym.FactId {
         const s = r.checked.sections[id.raw()];
         const all = if (r.roles.get(id)) |l| l.items else return &.{};
@@ -240,11 +234,11 @@ const Reader = struct {
         var st = (try r.shape(rules_id, index)) orelse return null;
         r.problems.shrinkRetainingCapacity(said);
         const quest_s = r.checked.sections[q.raw()];
-        st.fact = r.own(quest_s, st.name) orelse return null;
+        st.fact = try r.own(quest_s, st.name) orelse return null;
         var reads: std.ArrayList(RoleRead) = .empty;
         for (try written.rolesRead(r.a, h.rules, h.part)) |name| {
-            const theirs = r.own(rules, name) orelse continue;
-            const mine = r.own(quest_s, name) orelse continue;
+            const theirs = try r.own(rules, name) orelse continue;
+            const mine = try r.own(quest_s, name) orelse continue;
             const i = std.mem.findScalar(sym.FactId, roles, mine) orelse continue;
             if (!r.checked.facts[theirs.raw()].type.eql(r.checked.facts[mine.raw()].type)) {
                 try r.problem(quest_s.node.name.span, "`{s}` inherits `{s}` from `{s}`, whose `{s}` is not the same kind of thing as its own", .{ quest_s.name, st.name, rules.name, name });
@@ -261,7 +255,6 @@ const Reader = struct {
         return null;
     }
 
-    // Each stage's `after`, by the stages' places in the quest, and no `after` that comes round to itself.
     // A quest names at most max_keys keys in its stages' `active` and `keeps` together, which is what the runtime
     // holds for a run; the stage that brings one more is told, and its lists end before it.
     fn keysBound(r: *Reader, s: sym.Section, stages: []Stage) error{OutOfMemory}!void {
@@ -279,6 +272,7 @@ const Reader = struct {
         };
     }
 
+    // Each stage's `after`, by the stages' places in the quest, and no `after` that comes round to itself.
     fn afters(r: *Reader, s: sym.Section, stages: []Stage) error{OutOfMemory}!void {
         for (stages) |*st| {
             const t = written.tagOf(st.node.tags, "after") orelse continue;
@@ -310,10 +304,10 @@ const Reader = struct {
     fn calls(r: *Reader, s: sym.Section, stages: []const Stage) error{OutOfMemory}![]const Call {
         var out: std.ArrayList(Call) = .empty;
         for (try written.builtinCalls(r.a, s.node)) |w| {
-            const record = r.own(s, try written.recordName(r.a, w)) orelse continue;
+            const record = try r.own(s, try written.recordName(r.a, w)) orelse continue;
             const a = stageIndex(stages, w.a) orelse continue;
             if (std.mem.eql(u8, w.name, "since")) {
-                const f = r.factNamed(s, w.b) orelse continue;
+                const f = try r.factNamed(s, w.b) orelse continue;
                 try out.append(r.a, .{ .what = .since, .a = a, .fact = f, .record = record });
             } else {
                 const b = stageIndex(stages, w.b) orelse continue;
@@ -325,8 +319,8 @@ const Reader = struct {
 
     // A fact as a condition of quest `s` names it: its own first, then its module's and the root's, or another
     // module's as `module.name`.
-    fn factNamed(r: *const Reader, s: sym.Section, name: []const u8) ?sym.FactId {
-        if (r.own(s, name)) |f| return f;
+    fn factNamed(r: *const Reader, s: sym.Section, name: []const u8) error{OutOfMemory}!?sym.FactId {
+        if (try r.own(s, name)) |f| return f;
         const named = blk: {
             if (std.mem.findScalar(u8, name, '.')) |dot| for (r.checked.modules, 0..) |m, i| if (std.mem.eql(u8, m, name[0..dot])) {
                 break :blk r.checked.value_names.map.get(.{ .module = sym.idOf(sym.ModuleId, i), .name = name[dot + 1 ..] });

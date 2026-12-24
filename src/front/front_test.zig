@@ -374,6 +374,22 @@ test "a quest names at most max_keys keys in its stages' `active` and `keeps`, e
     try over.only(.err, 6, 3, std.fmt.comptimePrint("`q` names more than {d} keys in its stages' `active` and `keeps`", .{block.max_keys}));
 }
 
+test "a quest what it keeps could not be declared for is passed over, and the story refused" {
+    // its name is longer than a compiled story holds, which the compiler says
+    const long: [510]u8 = @splat('q');
+    try expect.failure(error.StoryHasErrors, build("facts:\n  met: bool   (game)\n== " ++ long ++ " (quest)\n= done   when { met }\n  [outcome]\n"));
+    // and every fact a story may declare is declared before its own, which the checker says
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try text.writer.writeAll("facts:\n");
+    for (0..facts.max_facts) |i| try text.writer.print("  f{d}: bool   (game)\n", .{i});
+    try text.writer.writeAll("== q (quest)\n  [repeat]\n= done   when { f0 }\n  [outcome]\n");
+    var b = try build(text.written());
+    defer b.deinit();
+    try std.testing.expect(b.compiled == null);
+    try b.has(.err, 1 + facts.max_facts + 3, 3, "the story declares more than 65535 facts");
+}
+
 test "a quest's facts are kept in the scope its stages are" {
     var b = try build(
         \\facts:
