@@ -571,9 +571,10 @@ fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {
     return at;
 }
 
-// Lets go of a run that could not start. One whose conditions cannot be let go stays, and never moves.
+// Lets go of a run that could not start.
 fn abandon(q: *Quests, r: u32) void {
     q.runs.items[r].status = .done;
+    // glint-ignore: Z026 -- a run whose conditions cannot be let go stays, done, and never moves
     q.unwatch(r) catch return;
     q.release(r);
 }

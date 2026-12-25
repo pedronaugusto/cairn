@@ -115,9 +115,15 @@ fn quest(s: *const story.Story, conditions: *Conditions, q: block.Quest) Error!v
         for (st.roles) |r| {
             const as = s.fact(try fact(s, r.fact, null, null));
             const given = s.fact(.fromRaw(q.roles[r.role]));
-            if (as.kind != given.kind or !std.meta.eql(as.enumeration, given.enumeration) or !std.meta.eql(as.ref_kind, given.ref_kind)) return error.NotThisStory;
+            if (as.kind != given.kind or !sameOrNone(as.enumeration, given.enumeration) or !sameOrNone(as.ref_kind, given.ref_kind)) return error.NotThisStory;
         }
     }
+}
+
+// Whether two ids are one, or neither is there.
+fn sameOrNone(a: anytype, b: @TypeOf(a)) bool {
+    const id = a orelse return b == null;
+    return id.eql(b orelse return false);
 }
 
 fn call(s: *const story.Story, plan: block.Plan, c: block.Call) Error!void {
