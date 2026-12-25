@@ -19,6 +19,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - The effects of a step are each worked out over what those before them leave, as the host applies them:
   `[a = 1] [b = a]` sets both to 1, where `b` was given what `a` held before the step, and a stage reads what the
   stages said before it do.
+- `Error`, which is `Quests.Error`, has `NotUtf8` too, for a text role that is not UTF-8. A `switch` that lists every
+  error names it with `WrongCount` and `HostStarts`, whichever call it is of (`Quests.init`, `Quests.restored`,
+  `Quests.start`, `Quests.bind`, `Quests.step`, `Quests.bump`, `Quests.say`). A `Quests` has more fields, which
+  `init` makes as before.
 
 ### Fixed
 
