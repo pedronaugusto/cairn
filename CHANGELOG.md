@@ -4,6 +4,16 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Changed
+
+- Pins riverrun 0.2.1.
+
+### Fixed
+
+- cairn compiles for 32-bit targets, WebAssembly among them, where the riverrun 0.2.0 it pinned stopped at an alignment error.
+
 ## [0.2.0] - 2026-12-25
 
 ### Breaking

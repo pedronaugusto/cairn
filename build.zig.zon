@@ -1,6 +1,6 @@
 .{
     .name = .cairn,
-    .version = "0.2.0",
+    .version = "0.2.1",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x6b2fcd622bc035a9,
     .paths = .{ "build.zig", "build.zig.zon", "src", "README.md", "LICENSE", "CHANGELOG.md" },
@@ -10,8 +10,8 @@
             .hash = "aegis-0.6.0-rsxouhplDwC0BU9owGD90dg7gLVM0sOEkevGPTkI4kAM",
         },
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.0#278bbd790d9bc814f19646f9d63ebbcc2df4a351",
-            .hash = "riverrun-0.2.0-6jhPcxAXGAAeASyX7qWr75ah41gUgWaqrYMuJwYhtIRn",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.1#a1f53bd83a99d1930b2ac54d573e7ebaff5e3e08",
+            .hash = "riverrun-0.2.1-6jhPc6wXGAAC_kV_aJ1uJilSgzHQqz1s_ul2otIHUkSB",
         },
     },
     .dev_dependencies = .{
