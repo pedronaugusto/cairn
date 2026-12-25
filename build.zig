@@ -72,8 +72,10 @@ pub fn dev(b: *std.Build, tools: type) void {
     // The story tests assert through shakedown.expect, in the development graph alone.
     story_tests.root_module.addImport("shakedown", b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown"));
     test_step.dependOn(&b.addRunArtifact(story_tests).step);
-    docs(b, test_step) orelse return;
-    manualTests(b, test_step) orelse return;
+    // riverrun for the tests' target: what holds the documents to their stories is a test like the others.
+    const told = b.dependency("riverrun", .{ .target = target, .optimize = optimize });
+    docs(b, told, test_step) orelse return;
+    manualTests(b, told, test_step) orelse return;
     tools.preflight.addCi(b, package.builder, .{
         .tests = test_step,
         .bench = .{
@@ -196,7 +198,7 @@ const board_played =
     \\
 ;
 
-fn docs(b: *std.Build, test_step: *std.Build.Step) ?void {
+fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) ?void {
     const package = b.dependency("cairn", riverrun.building(b));
     const river = b.dependency("riverrun", riverrun.building(b));
     const program = riverrun.addProgram(b, river, .{
@@ -222,7 +224,7 @@ fn docs(b: *std.Build, test_step: *std.Build.Step) ?void {
     board.expectExitCode(0);
     board.expectStdOutEqual(board_played);
     test_step.dependOn(&board.step);
-    const excerpts = riverrun.addExcerptsTest(b, river, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents }) orelse return null;
+    const excerpts = riverrun.addExcerptsTest(b, told, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents }) orelse return null;
     test_step.dependOn(&b.addRunArtifact(excerpts).step);
 }
 
@@ -247,7 +249,7 @@ const manual = struct {
 
 // The manual's stories checked, each printing nothing; its runs pinned; what its chapter shows held to them: in the
 // test step, and alone in `manual-test`. `bay manual` installs the program its stories are written for.
-fn manualTests(b: *std.Build, tests: *std.Build.Step) ?void {
+fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Step) ?void {
     const package = b.dependency("cairn", riverrun.building(b));
     const river = b.dependency("riverrun", riverrun.building(b));
     const program = riverrun.addProgram(b, river, .{
@@ -269,7 +271,7 @@ fn manualTests(b: *std.Build, tests: *std.Build.Step) ?void {
     for (manual.runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
         if (std.mem.endsWith(u8, a, ".river")) checked.append(b.allocator, b.pathJoin(&.{ r.dir, a })) catch @panic("OOM");
     };
-    const excerpts = riverrun.addExcerptsTest(b, river, .{
+    const excerpts = riverrun.addExcerptsTest(b, told, .{
         .package = package.builder,
         .stories = checked.items,
         .documents = &manual.documents,
