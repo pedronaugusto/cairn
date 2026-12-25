@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Breaking
 
 - `Quests.Error` has `WrongCount`: a save whose count of a repeat quest's instances is below 0 or past
@@ -23,6 +25,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   error names it with `WrongCount` and `HostStarts`, whichever call it is of (`Quests.init`, `Quests.restored`,
   `Quests.start`, `Quests.bind`, `Quests.step`, `Quests.bump`, `Quests.say`). A `Quests` has more fields, which
   `init` makes as before.
+
+### Changed
+
+- Pins aegis 0.6.0 and riverrun 0.2.0.
 
 ### Fixed
 
