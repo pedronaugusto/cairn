@@ -19,15 +19,84 @@ got, how it ended, and what the world shows because of it.
 - Played without the game by `riverrun play`, as the game runs them: a stage reached is told as it happens, with
   its journal lines and its effects, and a quest that starts itself is given a stand-in for each role.
 
-The design is [docs/design.md](docs/design.md). A writer learns quests from riverrun's manual, whose chapter on them
-is cairn's: [docs/manual/10-quests.md](docs/manual/10-quests.md).
+A programmer starts with the guide, [docs/guide.md](docs/guide.md). A writer learns quests from riverrun's manual,
+whose chapter on them is cairn's: [docs/manual/10-quests.md](docs/manual/10-quests.md). The design is
+[docs/design.md](docs/design.md).
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/cairn`. The runtime is the
-`cairn` module, on aegis and riverrun. A story's build lists `cairn.package` in its vocabulary and hands
-`cairn.compiler(dep)` to riverrun's `addStory` as the `cairn-compiler` package, both on the riverrun the build
+Requires Zig 0.17.1. cairn stands on riverrun, each at this release:
+
+```sh
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.2"
+```
+
+The runtime is the `cairn` module, on aegis and riverrun. A story's build lists `cairn.package` in its vocabulary and
+hands `cairn.compiler(dep)` to riverrun's `addStory` as the `cairn-compiler` package, both on the riverrun the build
 stands on.
+
+## Usage
+
+```zig
+const std = @import("std");
+const cairn = @import("cairn");
+const riverrun = @import("riverrun");
+
+/// Runs the story's `errand` as the needles go from the stall to the mill, and writes its journal.
+pub fn run(gpa: std.mem.Allocator, story: *const riverrun.story.Story, words: *const riverrun.story.Strings, facts: riverrun.facts.Store, out: *std.Io.Writer) !void {
+    const owners: [riverrun.facts.max_scopes]u64 = @splat(0);
+    var quests: cairn.Quests = try .init(gpa, story, facts, &riverrun.run.Host.none, &owners, .{});
+    defer quests.deinit();
+    const errand: cairn.Instance = .{ .quest = quests.questNamed("errand").? };
+
+    // the game changes a fact, and the quest moves on: in the player's coat, then at the mill
+    for ([_]u16{ 1, 2 }) |place| {
+        try facts.set(story.factNamed("needles").?, .{ .one_of = place });
+        for ((try quests.step()).events) |event| if (event.what == .reached) {
+            for (event.what.reached.effects) |effect| _ = try riverrun.facts.apply(facts, effect);
+        };
+        try out.print("{t}\n", .{quests.status(errand)});
+    }
+
+    // the journal: what each stage it reached wrote, in order
+    var entries: [8]cairn.Entry = undefined;
+    for (quests.journal(errand, &entries)) |entry| {
+        var texts: [4]riverrun.story.TextId = undefined;
+        for (quests.lines(errand.quest, entry.stage, &texts)) |text| {
+            try out.print("- {s}\n", .{try quests.say(words, errand, entry.stage, text, .{})});
+        }
+    }
+}
+```
+
+The story it runs, compiled by the game's build:
+
+```river
+facts:
+  needles: one of at_the_stall, in_your_coat, at_the_mill   (game)
+
+== errand (quest)
+  [title "Needles for the mill"]
+= taken        when { needles = in_your_coat }
+  [stage]
+  Otto gave you a card of needles for the mill.
+= delivered    when { taken and needles = at_the_mill }
+  [outcome] [after taken]
+  You left the needles at the mill.
+```
+
+It writes:
+
+```text
+active
+done
+- Otto gave you a card of needles for the mill.
+- You left the needles at the mill.
+```
+
+[docs/game](docs/game) is a small whole game with its build and its vocabulary, and tide for its time: `zig build run`
+there plays it.
 
 ## Scope
 

@@ -1,0 +1,10 @@
+The map shows parcel_marked.
+Last ferry over! Last one tonight!
+The map no longer shows parcel_marked.
+A parcel to carry (failed)
+  A parcel from Otto's stall, for Mrs Miller.
+  The last ferry has gone, and the parcel is still with you.
+The map no longer shows parcel_marked.
+A parcel to carry (done)
+  A parcel from Otto's stall, for Mrs Miller.
+  The parcel is with Mrs Miller.

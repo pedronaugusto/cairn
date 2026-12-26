@@ -1,5 +1,6 @@
 const std = @import("std");
 const riverrun = @import("riverrun");
+const zon = @import("build.zig.zon");
 
 /// What a host that depends on cairn builds: the `cairn` module, the executor, on riverrun's runtime. cairn's
 /// compiler side, `cairn-compiler`, is `compiler`'s to make, on first ask, so a game that only runs quests never
@@ -46,6 +47,7 @@ const stories = [_]struct { name: []const u8, file: []const u8 }{
     .{ .name = "givers", .file = "tools/testdata/givers.river" },
     .{ .name = "order", .file = "tools/testdata/order.river" },
     .{ .name = "bounties", .file = "tools/testdata/bounties.river" },
+    .{ .name = "errand", .file = usage.story },
 };
 
 /// cairn's development: its tests under preflight's gate, the compiler side's beside the runtime's, stories
@@ -75,7 +77,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     // riverrun for the tests' target: what holds the documents to their stories is a test like the others.
     const told = b.dependency("riverrun", .{ .target = target, .optimize = optimize });
     docs(b, told, test_step) orelse return;
-    manualTests(b, told, test_step) orelse return;
+    manualTests(b, tools.tide, told, test_step) orelse return;
+    test_step.dependOn(gameTest(b, package));
+    pinnedTest(b, package, test_step);
     tools.preflight.addCi(b, package.builder, .{
         .tests = test_step,
         .bench = .{
@@ -90,8 +94,26 @@ pub fn dev(b: *std.Build, tools: type) void {
 /// The stories cairn's documentation shows: each checked by `riverrun check` with the game's vocabulary of
 /// cairn's development, and every story the documents show rows of one of them.
 const documented = struct {
-    const stories = [_][]const u8{ "docs/examples/the_stranger.river", "docs/examples/written.river", "docs/examples/vocabulary.river", "docs/examples/board.river" };
-    const documents = [_][]const u8{ "docs/design.md", "src/front/written.zig", "src/front/vocabulary.zig" };
+    const stories = [_][]const u8{ "docs/examples/the_stranger.river", "docs/examples/written.river", "docs/examples/vocabulary.river", "docs/examples/board.river", usage.story };
+    const documents = [_][]const u8{ "docs/design.md", "src/front/written.zig", "src/front/vocabulary.zig", "README.md" };
+};
+
+/// The README's example, a quest run over its story: the story tests run it.
+const usage = struct {
+    const story = "docs/examples/usage.river";
+    const program = "docs/examples/usage.zig";
+    /// What it prints.
+    const played = "docs/examples/usage.txt";
+};
+
+/// A whole game with quests, its time kept by tide, as one that fetched the three builds it: `gameTest` builds and
+/// runs it, and the guide and the manual's chapter show rows of it. Its `riverrun` plays every chapter of the manual.
+const game = struct {
+    const story = "docs/game/story/main.river";
+    const vocabulary = "docs/game/src/vocabulary.zig";
+    const sources = [_][]const u8{ "docs/game/build.zig", vocabulary, "docs/game/src/main.zig" };
+    /// What it prints.
+    const played = "docs/game/played.txt";
 };
 
 /// What `riverrun play` writes for the design's quest under `tools/testdata/the_stranger.play`.
@@ -224,17 +246,17 @@ fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) 
     board.expectExitCode(0);
     board.expectStdOutEqual(board_played);
     test_step.dependOn(&board.step);
-    const excerpts = riverrun.addExcerptsTest(b, told, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents }) orelse return null;
+    const excerpts = riverrun.addExcerptsTest(b, told, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents, .sources = &.{usage.program}, .texts = &.{usage.played} }) orelse return null;
     test_step.dependOn(&b.addRunArtifact(excerpts).step);
 }
 
-/// The chapter of riverrun's manual that is cairn's, quests: the stories it shows, the runs of the program it shows
-/// and the stories the checker refuses in them, kept as riverrun's manual keeps its chapters (its README, "How this
-/// manual is kept"). Every story under `stories/` checks and prints nothing.
+/// The chapter of riverrun's manual that is cairn's, quests, and the guide for the programmer: the stories they show,
+/// the runs of the program and the stories the checker refuses in them, kept as riverrun's manual keeps its chapters
+/// (its README, "How this manual is kept"), for the vocabulary of the game in `docs/game`. Every story here checks and
+/// prints nothing.
 const manual = struct {
-    const vocabulary = "docs/manual/stories/vocabulary.zig";
-    const documents = [_][]const u8{"docs/manual/10-quests.md"};
-    const stories = [_][]const u8{ "docs/manual/stories/10/errand.river", "docs/manual/stories/10/fair.river" };
+    const documents = [_][]const u8{ "docs/manual/10-quests.md", "docs/guide.md" };
+    const stories = [_][]const u8{ "docs/manual/stories/10/errand.river", "docs/manual/stories/10/fair.river", game.story };
     const runs = [_]riverrun.ShownRun{
         .{ .dir = "docs/manual/stories/10", .args = &.{ "play", "-i", "1", "-i", "3", "-i", "1", "-i", "1", "-i", "1", "-i", "1", "-i", "2", "-i", "1", "-i", "3", "errand.river" }, .output = "errand.transcript" },
         .{ .dir = "docs/manual/stories/10", .args = &.{ "play", "-i", "1", "-i", "2", "-i", "3", "errand.river" }, .output = "lost.transcript" },
@@ -247,14 +269,19 @@ const manual = struct {
     };
 };
 
-// The manual's stories checked, each printing nothing; its runs pinned; what its chapter shows held to them: in the
-// test step, and alone in `manual-test`. `bay manual` installs the program its stories are written for.
-fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Step) ?void {
+// The manual's stories checked, each printing nothing; its runs pinned, and with them every run riverrun's chapters and
+// tide's show, from their packages; what its chapter shows held to them: in the test step, and alone in
+// `manual-test`. `bay manual` installs the program its stories are written for. `tide` is tide's build.
+fn manualTests(b: *std.Build, tide: type, told: *std.Build.Dependency, tests: *std.Build.Step) ?void {
     const package = b.dependency("cairn", riverrun.building(b));
     const river = b.dependency("riverrun", riverrun.building(b));
+    const time = b.dependency("tide", riverrun.building(b));
     const program = riverrun.addProgram(b, river, .{
-        .vocabulary = package.path(manual.vocabulary),
-        .packages = &.{.{ .name = "cairn-compiler", .module = compiler(package) orelse return null }},
+        .vocabulary = package.path(game.vocabulary),
+        .packages = &.{
+            .{ .name = "cairn-compiler", .module = compiler(package) orelse return null },
+            .{ .name = "tide-compiler", .module = tide.compiler(time) orelse return null },
+        },
     });
     b.step("manual", "The riverrun program the manual's stories are written for, into zig-out/bin").dependOn(&b.addInstallArtifact(program, .{}).step);
     const test_step = b.step("manual-test", "The manual's stories checked, its runs pinned, and what its chapter shows held to them");
@@ -265,6 +292,9 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Ste
         test_step.dependOn(&clean.step);
     }
     riverrun.addShownRuns(b, test_step, program, package.builder, &manual.runs);
+    // one program plays the whole manual: the other chapters' runs, as their packages pin them
+    riverrun.addShownRuns(b, test_step, program, river.builder, &riverrun.manual_runs);
+    riverrun.addShownRuns(b, test_step, program, time.builder, &tide.manual_runs);
     // a story the chapter shows the checker warn about checks too, and a ```river block may show it
     var checked: std.ArrayList([]const u8) = .empty;
     checked.appendSlice(b.allocator, &manual.stories) catch @panic("OOM");
@@ -276,10 +306,50 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Ste
         .stories = checked.items,
         .documents = &manual.documents,
         .runs = &manual.runs,
-        .sources = &.{manual.vocabulary},
+        .sources = &game.sources,
+        // the line that fetches cairn is the README's, and what the game prints its own run's
+        .texts = &.{ "README.md", game.played },
         .every = true,
     }) orelse return null;
     test_step.dependOn(&b.addRunArtifact(excerpts).step);
+}
+
+// The pages that fetch the riverrun cairn stands on, held to the release the manifest pins.
+fn pinnedTest(b: *std.Build, package: *std.Build.Dependency, test_step: *std.Build.Step) void {
+    const version = comptime version: {
+        // `riverrun-<version>-<digest>`
+        var parts = std.mem.splitScalar(u8, zon.dependencies.riverrun.hash, '-');
+        _ = parts.next();
+        break :version parts.next().?;
+    };
+    for ([_][]const u8{ "README.md", "docs/guide.md", "docs/manual/10-quests.md" }) |page| {
+        const held = b.addCheckFile(package.path(page), .{ .expected_matches = &.{"zig fetch --save \"git+https://github.com/pedronaugusto/riverrun#v" ++ version ++ "\"\n"} });
+        held.setName(b.fmt("{s} fetches the riverrun build.zig.zon pins, {s}", .{ page, version }));
+        test_step.dependOn(&held.step);
+    }
+}
+
+// The game in `docs/game` built and played by plain `zig build`, against cairn as a fetch brings it: a copy of what
+// its manifest's `.paths` lists, and nothing else of this tree. What it prints is pinned.
+fn gameTest(b: *std.Build, package: *std.Build.Dependency) *std.Build.Step {
+    const files = b.addWriteFiles();
+    inline for (zon.paths) |path| {
+        const file = comptime std.mem.eql(u8, path, "LICENSE") or std.mem.findScalar(u8, path, '.') != null;
+        if (file) _ = files.addCopyFile(package.path(path), path) else _ = files.addCopyDirectory(package.path(path), path, .{});
+    }
+    for ([_][]const u8{ "docs/game/build.zig", "docs/game/build.zig.zon" }) |path| _ = files.addCopyFile(package.path(path), path);
+    for ([_][]const u8{ "docs/game/src", "docs/game/story" }) |path| _ = files.addCopyDirectory(package.path(path), path, .{});
+    const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "run", "-j2", "--cache-dir" });
+    run.setName("the game in docs/game");
+    run.setCwd(files.getDirectory().path(b, "docs/game"));
+    run.addDirectoryArg2(package.path(".zig-cache/game"), .{});
+    run.addArg("--pkg-dir");
+    run.addDirectoryArg2(package.path(".zig-cache/game/packages"), .{});
+    run.addArg("--prefix");
+    run.addDirectoryArg2(package.path(".zig-cache/game/installed"), .{});
+    run.addCheck(.{ .expect_stdout_snapshot = package.path(game.played) });
+    run.expectExitCode(0);
+    return &run.step;
 }
 
 // The stories' text, each a `[]const u8` in `all`, for the properties that start from real quests.
@@ -295,25 +365,34 @@ fn questSeeds(b: *std.Build, package: *std.Build.Dependency) std.Build.LazyPath 
     return files.add("seeds.zig", root.items);
 }
 
+// The story in `file` through `addStory`, with cairn's compiler side on one riverrun for the machine doing the building.
+fn compiledStory(b: *std.Build, package: *std.Build.Dependency, name: []const u8, file: []const u8) ?*std.Build.Module {
+    const side = compiler(b.dependency("cairn", riverrun.building(b))) orelse return null;
+    return riverrun.addStory(b, b.dependency("riverrun", riverrun.building(b)), .{
+        .files = &.{package.path(file)},
+        .vocabulary = package.path("tools/vocabulary.zig"),
+        .packages = &.{.{ .name = "cairn-compiler", .module = side }},
+        .name = name,
+    }).module;
+}
+
 // The stories through `addStory`, their compiler and cairn's compiler side on one riverrun for the machine doing
 // the building, then played by a test on the game's riverrun and cairn, which must be one too or it does not
 // compile.
 fn storyTests(b: *std.Build, package: *std.Build.Dependency, filters: []const []const u8) ?*std.Build.Step.Compile {
-    const side = compiler(b.dependency("cairn", riverrun.building(b))) orelse return null;
     const runtime = package.module("cairn");
     const river = b.dependency("riverrun", .{ .target = runtime.resolved_target.?, .optimize = runtime.optimize.? });
     var list: std.ArrayList(std.Build.Module.Import) = .empty;
     list.appendSlice(b.allocator, &.{ .{ .name = "riverrun", .module = river.module("riverrun") }, .{ .name = "cairn", .module = runtime } }) catch @panic("OOM");
-    for (stories) |s| {
-        const story = riverrun.addStory(b, b.dependency("riverrun", riverrun.building(b)), .{
-            .files = &.{package.path(s.file)},
-            .vocabulary = package.path("tools/vocabulary.zig"),
-            .packages = &.{.{ .name = "cairn-compiler", .module = side }},
-            .name = s.name,
-        });
-        list.append(b.allocator, .{ .name = s.name, .module = story.module }) catch @panic("OOM");
-    }
-    return b.addTest(.{
+    for (stories) |s| list.append(b.allocator, .{ .name = s.name, .module = compiledStory(b, package, s.name, s.file) orelse return null }) catch @panic("OOM");
+    const example = b.createModule(.{
+        .root_source_file = package.path(usage.program),
+        .target = runtime.resolved_target,
+        .optimize = runtime.optimize,
+        .imports = &.{ .{ .name = "riverrun", .module = river.module("riverrun") }, .{ .name = "cairn", .module = runtime } },
+    });
+    list.append(b.allocator, .{ .name = "usage", .module = example }) catch @panic("OOM");
+    const tests = b.addTest(.{
         .name = "cairn-story-tests",
         .filters = filters,
         .root_module = b.createModule(.{
@@ -323,6 +402,8 @@ fn storyTests(b: *std.Build, package: *std.Build.Dependency, filters: []const []
             .imports = list.items,
         }),
     });
+    tests.root_module.addAnonymousImport("usage-played", .{ .root_source_file = package.path(usage.played) });
+    return tests;
 }
 
 /// cairn and its compiler side again, in the mode a benchmark builds in: an imported module keeps its own mode,

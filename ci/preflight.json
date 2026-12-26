@@ -1,3 +1,7 @@
 {
-  "site": {"description": "Quests written in .river files, run over riverrun's facts.", "category": "games", "license": "MIT"}
+  "site": {"description": "Quests written in .river files, run over riverrun's facts.", "category": "games", "license": "MIT"},
+  "shipped": {
+    "docs/manual/stories": "The stories the manual shows: a game that builds riverrun's program for its players installs them, as cairn's docs/game does, and the program plays the manual's runs.",
+    "docs/manual/mistakes": "The stories the manual shows refused: installed beside docs/manual/stories, for the program to refuse as the manual shows."
+  }
 }

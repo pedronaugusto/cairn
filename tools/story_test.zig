@@ -306,3 +306,17 @@ test "a board of bounties saved and restored: the active set comes back from the
     try expect.equal(cairn.Status.done, h.quests.status(second));
     try expect.equal(@as(usize, 1), h.quests.activeSet().len);
 }
+
+test "the README's example runs its quest to the end and writes its journal" {
+    const compiled = @import("errand");
+    const s: story_.Story = try .init(compiled.graph, .{});
+    const words: story_.Strings = try .init(compiled.words, .{});
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var memory: facts.Memory = try .init(gpa, try s.schema(arena.allocator()));
+    defer memory.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try @import("usage").run(gpa, &s, &words, memory.store(), &out.writer);
+    try std.testing.expectEqualStrings(@embedFile("usage-played"), out.written());
+}

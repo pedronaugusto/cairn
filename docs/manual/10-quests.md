@@ -1,5 +1,55 @@
 # 10. Quests
 
+Quests are run by cairn, a package the game builds in beside riverrun. With it in, a story can hold quests, and the
+game a journal of them.
+
+## Add cairn
+
+cairn stands on riverrun. In the game's folder, each at this release:
+
+```text
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.2"
+```
+
+In the game's vocabulary, among its packages:
+
+```zig
+const riverrun = @import("riverrun-compiler");
+const cairn = @import("cairn-compiler");
+const tide = @import("tide-compiler");
+```
+
+```zig
+pub const packages: []const riverrun.Package = &.{
+    cairn.package,
+    tide.package,
+};
+```
+
+The rows that name tide are for [chapter 11](https://github.com/pedronaugusto/tide/blob/main/docs/manual/11-time.md),
+which fetches it; leave them out in a game without it. In the game's build, handed to the story:
+
+```zig
+const river = b.dependency("riverrun", riverrun.building(b));
+const quests = @import("cairn").compiler(b.dependency("cairn", riverrun.building(b))) orelse return;
+const time = @import("tide").compiler(b.dependency("tide", riverrun.building(b))) orelse return;
+const story = riverrun.addStory(b, river, .{
+    .files = &.{b.path("story/main.river")},
+    .vocabulary = b.path("src/vocabulary.zig"),
+    .packages = &.{
+        .{ .name = "cairn-compiler", .module = quests },
+        .{ .name = "tide-compiler", .module = time },
+    },
+});
+```
+
+These are rows of a small whole game, [docs/game](../game). `zig build` there makes the `riverrun` program that plays
+every chapter of the manual, into `zig-out/bin`, with the chapters' stories in `zig-out/stories`. The
+[guide](../guide.md) goes on from here, for the programmer; the rest of this chapter is the writer's.
+
+## An errand at the fair
+
 On the far bank Otto has an errand for the player: a card of needles up to Mrs Miller at the mill, and the three
 coins she owes him brought back. The player may do it, do half of it, or lose the needles in the mud chasing a pig.
 The game keeps a journal of what the player set out to do, how far they have got and how it ended, and shows the
@@ -29,8 +79,8 @@ world changing with it: that is a quest.
 That is the quest of `stories/10/errand.river`; the scenes that move it, Otto's stall and Mrs Miller's door, are
 [below](#the-scenes-that-move-it).
 
-Quests are run by cairn, a package the game builds in beside riverrun, and this chapter is cairn's: it lives in
-cairn's repository, beside the stories it shows. Everything else in it is the language of
+This chapter is cairn's: it lives in cairn's repository, beside the stories it shows. Everything else in it is the
+language of
 [the manual](https://github.com/pedronaugusto/riverrun/blob/main/docs/manual/README.md), used as the earlier chapters
 teach it.
 
@@ -453,11 +503,12 @@ OTTO: Needles, thread, buttons!
       :start parcel to=PERSON
   :bind QUEST               the game gives a quest that starts itself its roles, before it starts (cairn)
       :bind cutpurse thief=PERSON
+  :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)
 ```
 
-`:start` and `:bind` are cairn's, marked `(cairn)`: a package offers the game's calls into it as the play's commands,
-and `:help` lists them after the play's own. `:start errand` is there too: the game may start any quest, even one
-that would start itself. A command that does not fit the story is refused, and says why:
+`:start` and `:bind` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the game's calls into it
+as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too: the game may start
+any quest, even one that would start itself. A command that does not fit the story is refused, and says why:
 
 ```console
 $ riverrun play -i ':start parcel' fair.river
@@ -569,40 +620,21 @@ warning. What an int, a query or a builtin decides, the checker cannot follow, a
 
 ## For the programmer who wires the game
 
-The game's vocabulary registers cairn, and lists the keys its world can show. This is the vocabulary these stories
-are written for, [stories/vocabulary.zig](stories/vocabulary.zig), whole:
+The vocabulary these stories are written for is the small game's,
+[docs/game/src/vocabulary.zig](../game/src/vocabulary.zig). It lists the keys its world can show for a quest, among
+the game's things:
 
 ```zig
-//! The vocabulary of the game the quests chapter's stories are written for:
-//! the ferry at Hollin, as riverrun's manual has it, with cairn registered so
-//! that a story may hold quests. Your game has its own.
-
-const riverrun = @import("riverrun-compiler");
-const cairn = @import("cairn-compiler");
-
-// what the world shows or hides for a quest, as the game lists it: a mark on the map, the watch on the lookout. Its
-// people are not listed: the fair's crowd is the game's, and a story may name any of them.
-const things: []const riverrun.check.Things = &.{
-    .{ .kind = "activation", .ids = &.{ "mill_marked", "watch_out", "parcel_marked" } },
-};
-
-// the game's subtitles hold 100 columns, and its choices 40
-const width: riverrun.check.Width = .{ .line = 100, .choice = 40 };
-
-pub const options: riverrun.check.Options = .{ .things = things, .width = width };
-
-// the packages the game runs: cairn, for its quests
-pub const packages: []const riverrun.Package = &.{cairn.package};
+// what the world shows or hides for a quest: a mark on the map, the watch on the lookout
+.{ .kind = "activation", .ids = &.{ "mill_marked", "watch_out", "parcel_marked" } },
 ```
 
-`packages` lists `cairn.package`, which brings the `quest` and `quest rules` kinds, their tags, `since` and `before`,
-cairn's checks and the block it compiles into the story. The game's build hands cairn's compiler side to
-riverrun's `addStory` as `cairn-compiler`, `cairn.compiler(b.dependency("cairn", riverrun.building(b)))`, as
-[cairn's README](../../README.md) says and
-[chapter 7](https://github.com/pedronaugusto/riverrun/blob/main/docs/manual/07-the-games-vocabulary.md#the-build)
-shows for riverrun; the game runs the quests with `cairn.Quests` over the story's facts, as
-[cairn's design](../design.md) says. In cairn's folder `bay manual` builds the `riverrun` program with this
-vocabulary into `zig-out/bin`.
+Its `packages` lists `cairn.package`, which brings the `quest` and `quest rules` kinds, their tags, `since` and
+`before`, cairn's checks and the block it compiles into the story.
+
+How the game starts a quest, steps it and reads its journal is in the [guide](../guide.md); why it is so is in
+[cairn's design](../design.md). In cairn's folder `bay manual` builds the `riverrun` program with this vocabulary
+into `zig-out/bin`.
 
 ## Playing the fair
 

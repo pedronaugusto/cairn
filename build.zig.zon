@@ -3,21 +3,25 @@
     .version = "0.2.1",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x6b2fcd622bc035a9,
-    .paths = .{ "build.zig", "build.zig.zon", "src", "README.md", "LICENSE", "CHANGELOG.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "docs/manual/stories", "docs/manual/mistakes", "README.md", "LICENSE", "CHANGELOG.md" },
     .dependencies = .{
         .aegis = .{
             .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.6.0#4316d55f13214f2c2ede08677e947c0dd57b1993",
             .hash = "aegis-0.6.0-rsxouhplDwC0BU9owGD90dg7gLVM0sOEkevGPTkI4kAM",
         },
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.1#a1f53bd83a99d1930b2ac54d573e7ebaff5e3e08",
-            .hash = "riverrun-0.2.1-6jhPc6wXGAAC_kV_aJ1uJilSgzHQqz1s_ul2otIHUkSB",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.2#83f9611da2c853340c4cc6b7759726bfc9c0be6e",
+            .hash = "riverrun-0.2.2-6jhPc6ShGQD3lgIuVEziFN6IFl_vwmcgWxDu1S9DBIw7",
         },
     },
     .dev_dependencies = .{
         .shakedown = .{
             .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.10.0#d137824dd090c7e01769463bc2db44d0ca7431eb",
             .hash = "shakedown-0.10.0-BR8U43U2JAAJ67hJ1SHjx5Cg4-jT3CyqMGTdqTLFIVUM",
+        },
+        .tide = .{
+            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.2.2#1e71215873e4428abc3041e6a9fb147fce07fb43",
+            .hash = "tide-0.2.2-9iw3JOPYAwD4x6OjqIEjZh54q8Zo2DgMvgQpa1EhmCIV",
         },
     },
     .tools = .{

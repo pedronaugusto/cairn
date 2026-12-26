@@ -1,0 +1,12 @@
+// The errand the README's example runs: a card of needles, taken to the mill.
+facts:
+  needles: one of at_the_stall, in_your_coat, at_the_mill   (game)
+
+== errand (quest)
+  [title "Needles for the mill"]
+= taken        when { needles = in_your_coat }
+  [stage]
+  Otto gave you a card of needles for the mill.
+= delivered    when { taken and needles = at_the_mill }
+  [outcome] [after taken]
+  You left the needles at the mill.

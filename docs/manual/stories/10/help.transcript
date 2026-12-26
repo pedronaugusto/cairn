@@ -26,3 +26,4 @@ OTTO: Needles, thread, buttons!
       :start parcel to=PERSON
   :bind QUEST               the game gives a quest that starts itself its roles, before it starts (cairn)
       :bind cutpurse thief=PERSON
+  :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)

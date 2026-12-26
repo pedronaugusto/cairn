@@ -4,8 +4,20 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/game`, a small whole game with quests, its time kept by tide, and [docs/guide.md](docs/guide.md), which goes
+  through it: add cairn, start a quest, step it, read its journal, save. Its `riverrun` program plays every chapter
+  of riverrun's manual, whose stories it installs.
+- The README has a Usage, a quest run and its journal read.
+- The package carries the stories of the manual's quests chapter (`docs/manual/stories`, `docs/manual/mistakes`).
+
 ### Changed
 
+- Pins riverrun 0.2.2.
+- The README's fetch lines name the release, and the release of riverrun it stands on.
+- The manual's quests chapter opens with what puts cairn in a game, and its stories are written for the vocabulary of
+  `docs/game`.
 - Every name a module exports has a doc comment.
 
 ## [0.2.1] - 2026-12-25

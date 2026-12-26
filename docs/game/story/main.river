@@ -1,0 +1,41 @@
+// A parcel for Mrs Miller, to hand over before the last ferry goes.
+cast:
+  ada   "Ada"   keeps the ferry
+
+facts (world):
+  hour: int   (clock)              // the game's clock: an hour a tick
+facts (player):
+  handed(person): bool   (game)    // the player has given them a parcel
+
+extern:
+  name(who: ref of person) -> text
+
+== hollin (calendar)
+  [clock hour] [scope world]
+= watch
+  [size 6] [place part] [names night, morning, afternoon, evening]
+= day
+  [size 4] [count day]
+
+== parcel (quest)
+  [start host] [title "A parcel to carry"] [scope player]
+facts (player):
+  to: ref of person   (role)       // who it is for: the game says
+= given        when { true }
+  [stage] [active parcel_marked]
+  A parcel from Otto's stall, for {name(to)}.
+= handed_over  when { handed(to) }
+  [outcome] [after given]
+  The parcel is with {name(to)}.
+= late         when { part = evening and not handed(to) }
+  [fails]
+  The last ferry has gone, and the parcel is still with you.
+
+== landing
+The landing is dark, and the boat tied up under the lantern.
+-> end
+
+== last_ferry
+  [every day] [at evening] [policy once]
+ADA: Last ferry over! Last one tonight!
+-> end

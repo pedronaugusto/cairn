@@ -1,0 +1,18 @@
+.{
+    .name = .fair,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0x7c28162aad507207,
+    .paths = .{ "build.zig", "build.zig.zon", "src", "story" },
+    .dependencies = .{
+        .riverrun = .{
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.2#83f9611da2c853340c4cc6b7759726bfc9c0be6e",
+            .hash = "riverrun-0.2.2-6jhPc6ShGQD3lgIuVEziFN6IFl_vwmcgWxDu1S9DBIw7",
+        },
+        .cairn = .{ .path = "../.." },
+        .tide = .{
+            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.2.2#1e71215873e4428abc3041e6a9fb147fce07fb43",
+            .hash = "tide-0.2.2-9iw3JOPYAwD4x6OjqIEjZh54q8Zo2DgMvgQpa1EhmCIV",
+        },
+    },
+}
