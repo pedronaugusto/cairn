@@ -40,6 +40,8 @@ pub const QuestId = ids.QuestId;
 pub const StageId = ids.StageId;
 pub const Instance = ids.Instance;
 
+/// Where an instance of a quest has got: not started, under way, or ended, at an
+/// ending that is a success or at one that is a failure.
 pub const Status = enum { idle, active, done, failed };
 
 /// The most rounds a step takes to a fixed point: cairn's own writes waking further stages.
@@ -47,6 +49,7 @@ pub const max_rounds = 64;
 /// The most instances run at once.
 pub const max_runs = 1 << 24;
 
+/// What loading a story's quests, starting one and stepping them can fail with.
 pub const Error = react.Watch.Error || load_.Error || error{
     /// The host is not bound to the story, or has not resolved the things it names.
     HostNotBound,
@@ -66,6 +69,7 @@ pub const Error = react.Watch.Error || load_.Error || error{
     WrongCount,
 };
 
+/// How much work one step may do.
 pub const Options = struct {
     /// The most conditions one step evaluates, at least one; null for all that may have changed. Nothing is reached
     /// until every condition that may have changed is evaluated, over as many steps as that takes, so a budget

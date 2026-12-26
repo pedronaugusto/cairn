@@ -4,6 +4,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Changed
+
+- Every name a module exports has a doc comment.
+
 ## [0.2.1] - 2026-12-25
 
 ### Changed
