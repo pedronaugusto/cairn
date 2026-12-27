@@ -139,7 +139,7 @@ const Save = struct { facts: []const []const u8, time: []const u8 };
 
 pub fn main(init: std.process.Init) !void {
     var buffer: [1024]u8 = undefined;
-    var stdout = std.Io.File.stdout().writer(init.io, &buffer);
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &buffer);
     const arena = init.arena.allocator();
     var game: Game = undefined;
     try game.init(init.gpa, arena, &stdout.interface);
