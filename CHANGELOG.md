@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
 ### Added
 
 - `docs/game`, a small whole game with quests, its time kept by tide, and [docs/guide.md](docs/guide.md), which goes

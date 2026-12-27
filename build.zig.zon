@@ -1,6 +1,6 @@
 .{
     .name = .cairn,
-    .version = "0.2.1",
+    .version = "0.2.2",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0x6b2fcd622bc035a9,
     .paths = .{ "build.zig", "build.zig.zon", "src", "docs/manual/stories", "docs/manual/mistakes", "README.md", "LICENSE", "CHANGELOG.md" },
