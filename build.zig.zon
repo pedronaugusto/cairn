@@ -10,8 +10,8 @@
             .hash = "aegis-0.6.0-rsxouhplDwC0BU9owGD90dg7gLVM0sOEkevGPTkI4kAM",
         },
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.2#83f9611da2c853340c4cc6b7759726bfc9c0be6e",
-            .hash = "riverrun-0.2.2-6jhPc6ShGQD3lgIuVEziFN6IFl_vwmcgWxDu1S9DBIw7",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.2.3#c3dcbbcd92006a36aef4c8f7b9241ea5377af275",
+            .hash = "riverrun-0.2.3-6jhPc0evGQDeWfj9SBc_ow3DtbqQQcpLzyGxGNsf6Iat",
         },
     },
     .dev_dependencies = .{
@@ -20,14 +20,14 @@
             .hash = "shakedown-0.10.0-BR8U43U2JAAJ67hJ1SHjx5Cg4-jT3CyqMGTdqTLFIVUM",
         },
         .tide = .{
-            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.2.2#1e71215873e4428abc3041e6a9fb147fce07fb43",
-            .hash = "tide-0.2.2-9iw3JOPYAwD4x6OjqIEjZh54q8Zo2DgMvgQpa1EhmCIV",
+            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.2.3#f882397cc858bd5fdebd527efe1d25f68fb004ae",
+            .hash = "tide-0.2.3-9iw3JCrZAwACVLUy9nyWIBirmXqs3_hji68F6T9UBo_x",
         },
     },
     .tools = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight#2fb4dedb4bed3b32ec98f9f10e0afe2160b1410e",
-            .hash = "preflight-0.27.0-LX1ZwrmsSgAKcxJqkXSGYtsv90ri4Nz-p4pxGs3DFzeu",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.27.0#20108539ee2c4f8aa85fb0b8ffa01a14c324d9b0",
+            .hash = "preflight-0.27.0-LX1ZwoLNSgCf2WZ4l8ALeXSCmGIRE4rEcjaSdLkoz5wa",
         },
     },
 }
