@@ -10,7 +10,7 @@ cairn stands on riverrun, each at this release:
 
 ```text
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
-zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.3"
 ```
 
 The story stands on riverrun too, and it must be the same one: two different ones are refused when the game is built.

@@ -29,7 +29,7 @@ Requires Zig 0.17.1. cairn stands on riverrun, each at this release:
 
 ```sh
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
-zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.3"
 ```
 
 The runtime is the `cairn` module, on aegis and riverrun. A story's build lists `cairn.package` in its vocabulary and

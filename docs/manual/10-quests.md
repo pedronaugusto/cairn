@@ -9,7 +9,7 @@ cairn stands on riverrun. In the game's folder, each at this release:
 
 ```text
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
-zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.2.3"
 ```
 
 In the game's vocabulary, among its packages:

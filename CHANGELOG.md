@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-27
+
 ### Changed
 
 - Pins riverrun 0.2.3.
