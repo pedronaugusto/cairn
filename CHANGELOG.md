@@ -26,6 +26,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Quests.why`: why an instance has not reached a stage. What its condition waits for is told part by part, in the
   story's words, with what a comparison's sides hold now (`cairn.why.Need`); or that it is reached, over, not started
   or the next step's. In a play, `:why QUEST`.
+- `graph` in `cairn-compiler`: a checked story's quests as a graph, each stage with what it comes after and what its
+  condition reads, across quests; the facts, queries and visits that drive them, and where the story sets those facts.
+  `graph.write.dot` and `graph.write.mermaid` write it for Graphviz and for Mermaid.
 - `Quests.Said` (`cairn.Said`): a journal line's marks, `The [wave]river[/wave] moved.`, each by its key, its values
   and the bytes of the words it is on.
 - A quest's checks see through a condition with a name: two endings one keeps apart, and a quest stuck by one, are

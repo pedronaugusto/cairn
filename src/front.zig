@@ -13,10 +13,13 @@ pub const quest = vocabulary.quest;
 pub const rules = vocabulary.rules;
 /// A checked story's quests, as cairn's pass reads them, for tools.
 pub const read = @import("front/read.zig");
+/// The quests as a graph: their stages, what drives them, and where the story sets that; for Graphviz and Mermaid too.
+pub const graph = @import("front/graph.zig");
 
 test {
     _ = vocabulary;
     _ = read;
+    _ = graph;
     _ = @import("front/written.zig");
     _ = @import("front/declare.zig");
     _ = @import("front/judge.zig");

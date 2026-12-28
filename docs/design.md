@@ -360,13 +360,26 @@ Built.
 
 ## Tools
 
-cairn's model joins riverrun-studio's: quests as their own graph (stages, `after`, outcomes, the facts that drive
-them, and the sections that set those facts), **why** (for a stage not reached: which term of its condition is
-false, and what in the story or the game would make it true), and the timeline of a playthrough's fact changes and
-the stages they reached. A terminal tool and an engine's editor can draw them from the same commands.
+**A story's quests as a graph.** `cairn-compiler`'s `graph.of` makes it from a checked story, as data: each quest with
+its stages, their kinds, and which of them it starts by; an edge from a stage to each that comes `after` it, and to
+each whose condition reads it, by its name, `reached`, `since` or `before`, in another quest as well as its own; and
+the drivers, which are the facts, queries and visits the conditions read that are no stage. A driver says who reads
+it, whether the game writes it, and where the story's effects set it: a scene, or the part of a quest whose reaching
+does. So a stage nothing seems to reach is followed back to the line of dialogue that was meant to reach it. A
+condition with a name is read through to what it is made of, and a role is no driver, since it is given once.
 
-Not built. What they stand on is: `cairn-compiler`'s `read` (a checked story's quests), the block's dependency
-index (`Quests.readers`), and the events a step returns.
+An `after` and a read are two edges and drawn apart, a full line and a broken one, because they are two things: `after`
+is the order a quest is told in and keeps nothing from being reached, and only a read decides.
+
+`graph.write` puts it in words, for Graphviz (`dot`) and for Mermaid (`mermaid`), the drivers left out where that is
+asked for. It is of the story as written, so a story with errors in it has one; what can be reached and what gets stuck
+is the check's to say. A tool walks a condition by the one reading the analysis has (`src/front/reads.zig`), so what is
+drawn is what was decided on. Built (`src/front/graph.zig`). It is made by calling it: `riverrun graph` draws scenes,
+and has no place yet where a package adds what is its own.
+
+**The timeline** of a playthrough, its fact changes and the stages they reached, is not built. It stands on the events
+a step returns. For a stage that is not reached, `why` (above) says what of its condition is false, and the graph what
+in the story or the game would set it.
 
 ## The code, by layer
 
@@ -380,7 +393,7 @@ ffi       the C ABI beside riverrun's                                           
 
 The layers are two modules, as tide's are. `cairn`, the runtime, is `src/cairn/` (the block, its loader, `Quests`
 and the active set) on aegis and riverrun's runtime; `cairn-compiler` is `src/front/` (the vocabulary, the
-declarations, the judges, the reader of a checked story, the analysis and the pass), from `compiler(dep)` in
+declarations, the judges, the reader of a checked story, the analysis, the pass and the graph), from `compiler(dep)` in
 cairn's `build.zig`, on the one riverrun a story's build stands on. A game that runs quests links `cairn` beside
 riverrun's runtime; the checker and compiler stay at build time.
 
@@ -485,6 +498,6 @@ millions of instances are many stores' thousands.
   that quest's stage; honour is a bounded int that rules drift and quests read and change, `honor >= 20` opening a
   stranger's mission; a contract board is a repeat quest whose target is a role.
 
-What does not serve them yet: the tools (the graph, why, the timeline) are not built; a scene told for one
+What does not serve them yet: the timeline of a playthrough is not built; a scene told for one
 instance of a repeat quest writes its facts with the instance's key (`bounty.tracked(lead)`), since riverrun's
 sessions are not run for a thing; and `since` and `before` count only from a quest's own stages, not a shared one's.

@@ -328,32 +328,46 @@ pub const Effects = struct {
         fact: sym.FactId,
         what: union(enum) { value: u16, flag: bool, add: u16, remove: u16, any },
         span: Span,
+        /// Where it is written: the section, and which of its parts, if one.
+        section: sym.SectionId,
+        part: ?u16,
     };
+
+    const Place = struct { section: sym.SectionId, part: ?u16 = null };
 
     /// The effects of every section and part of `checked`.
     pub fn of(arena: std.mem.Allocator, checked: *const check.Checked) error{OutOfMemory}!Effects {
         var e: Effects = .{};
-        for (checked.sections) |s| {
-            try e.body(arena, checked, s, s.node.body);
-            for (s.node.subsections) |p| try e.body(arena, checked, s, p.body);
+        for (checked.sections, 0..) |s, i| {
+            const section = sym.idOf(sym.SectionId, i);
+            try e.body(arena, checked, .{ .section = section }, s.node.body);
+            // a part the checker has not, for its name was refused, writes what it writes all the same
+            var next: u16 = 0;
+            for (s.node.subsections) |*p| {
+                const has = next < s.parts.len and s.parts[next].node == p;
+                try e.body(arena, checked, .{ .section = section, .part = if (has) next else null }, p.body);
+                next += @intFromBool(has);
+            }
         }
         return e;
     }
 
-    fn body(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, s: sym.Section, stmts: []const ast.Stmt) error{OutOfMemory}!void {
+    fn body(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, at: Place, stmts: []const ast.Stmt) error{OutOfMemory}!void {
         for (stmts) |*st| switch (st.kind) {
-            .line => |l| try e.body(arena, checked, s, l.effects),
-            .choice => |ch| try e.body(arena, checked, s, ch.body),
+            .line => |l| try e.body(arena, checked, at, l.effects),
+            .choice => |ch| try e.body(arena, checked, at, ch.body),
             .cond => |k| {
-                try e.body(arena, checked, s, k.body);
-                try e.body(arena, checked, s, k.otherwise);
+                try e.body(arena, checked, at, k.body);
+                try e.body(arena, checked, at, k.otherwise);
             },
-            .gather => |g| if (g.then) |then| try e.body(arena, checked, s, then[0..1]),
-            .effect => |*eff| try e.effect(arena, checked, eff, st.span),
+            .gather => |g| if (g.then) |then| try e.body(arena, checked, at, then[0..1]),
+            .effect => |*eff| try e.effect(arena, checked, at, eff, st.span),
             .broken => |b| {
                 // what the refused effect writes is not known, only the fact it names
-                if (b.writes) |n| if (try written(arena, checked, s, n.text)) |f| try e.add(arena, .{ .fact = f, .what = .any, .span = st.span });
-                try e.body(arena, checked, s, b.body);
+                if (b.writes) |n| if (try written(arena, checked, checked.sections[at.section.raw()], n.text)) |f| {
+                    try e.add(arena, .{ .fact = f, .what = .any, .span = st.span, .section = at.section, .part = at.part });
+                };
+                try e.body(arena, checked, at, b.body);
             },
             .flow, .flow_if => {},
         };
@@ -366,7 +380,7 @@ pub const Effects = struct {
         return if (found == .fact) found.fact else null;
     }
 
-    fn effect(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, eff: *const ast.Effect, span: Span) error{OutOfMemory}!void {
+    fn effect(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, at: Place, eff: *const ast.Effect, span: Span) error{OutOfMemory}!void {
         const name, const what: @FieldType(Effect, "what") = switch (eff.*) {
             .set => |*x| .{ &x.fact, if (valueOf(checked, &x.value)) |v| .{ .value = v } else if (x.value.kind == .boolean) .{ .flag = x.value.kind.boolean } else .any },
             .add => |*x| .{ &x.fact, if (valueOf(checked, &x.amount)) |v| .{ .add = v } else .any },
@@ -378,7 +392,7 @@ pub const Effects = struct {
             .fact, .own => |f| f,
             else => return,
         };
-        try e.add(arena, .{ .fact = fact, .what = what, .span = span });
+        try e.add(arena, .{ .fact = fact, .what = what, .span = span, .section = at.section, .part = at.part });
     }
 
     fn add(e: *Effects, arena: std.mem.Allocator, x: Effect) error{OutOfMemory}!void {

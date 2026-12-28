@@ -4,8 +4,8 @@ cairn runs quests written in `.river` files, over riverrun's facts: what a playe
 got, how it ended, and what the world shows because of it.
 
 - Stages reached when their conditions over the facts hold: stages, objectives, outcomes and failures, latching or
-  `live`, ordered by `after`; `since` counts from a stage, `before` orders two and
-  `reached` counts any number of them, for any two of three.
+  `live`, ordered by `after`; `since` counts from a stage, `before` orders two and `reached` counts any number of them,
+  for any two of three.
 - Given up at the player's word, with what that takes back said by the quest itself, and taken again from its start.
 - Roles given when a quest starts, and quests that repeat, each instance kept per a thing of the quest's own kind;
   rules many quests share, inherited by the roles they read.
@@ -20,6 +20,8 @@ got, how it ended, and what the world shows because of it.
   story's build stands on; run by `cairn.Quests`.
 - Why a stage is not reached: the parts of its condition that do not hold, as the story writes them, with what each side
   of a comparison is now, `7` of `10`.
+- Drawn: a story's quests as a graph, for Graphviz or Mermaid or as data, with what each stage comes after and reads,
+  the facts and queries that drive it, and the scenes that set those facts: `graph` in `cairn-compiler`.
 - Played without the game by `riverrun play`, as the game runs them: a stage reached is told as it happens, with
   its journal lines and its effects, and a quest that starts itself is given a stand-in for each role.
 
