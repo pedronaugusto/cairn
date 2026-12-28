@@ -147,7 +147,7 @@ test "WAKE: the stranger is named, from the letter and his hands" {
     try expect.equal(@as(usize, 4), journal.len);
     const named = g.stage("the_stranger", "named");
     var texts: [4]story_.TextId = undefined;
-    const said = try g.quests.say(&g.words, i, named, g.quests.lines(q, named, &texts)[0], .{});
+    const said = (try g.quests.say(&g.words, i, named, g.quests.lines(q, named, &texts)[0], .{})).words;
     try std.testing.expectEqualStrings("He was Tom, her son, from a life she didn't live.", said);
 }
 
@@ -208,7 +208,7 @@ test "a quest-giver killed fails every quest he gave, and a quest that says othe
     // the shared stage's words name the quest's own giver
     const abandoned = g.stage("ring", "abandoned");
     var texts: [2]story_.TextId = undefined;
-    const said = try g.quests.say(&g.words, ring, abandoned, g.quests.lines(ring.quest, abandoned, &texts)[0], .{});
+    const said = (try g.quests.say(&g.words, ring, abandoned, g.quests.lines(ring.quest, abandoned, &texts)[0], .{})).words;
     try std.testing.expectEqualStrings("Nobody else will pay for this: Hilde is dead.", said);
 }
 

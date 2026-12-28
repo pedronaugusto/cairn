@@ -101,6 +101,10 @@ pub const Event = struct {
 /// What a step did, valid until the next step.
 pub const Step = struct { events: []const Event };
 
+/// A journal line as it is said: its words, and what the game is told about some of them (`[wave]these[/wave]`), each
+/// mark by the bytes of the words it is on.
+pub const Said = struct { words: []const u8, marks: []const run.Mark = &.{} };
+
 /// A journal entry: a stage reached, or an objective open.
 pub const Entry = struct { stage: StageId, kind: Kind, open: bool };
 
@@ -1119,8 +1123,9 @@ pub fn lines(q: *const Quests, quest: QuestId, stage: StageId, out: []story_.Tex
     return out[0..n];
 }
 
-/// A journal line's words for the instance, its roles and its own facts filled in, valid until the next `say`.
-pub fn say(q: *Quests, words: *const story_.Strings, i: Instance, stage: StageId, text: story_.TextId, language: run.Language) (Error || run.text.Error)![]const u8 {
+/// A journal line for the instance, its roles and its own facts filled in: its words and the marks among them, valid
+/// until the next `say`.
+pub fn say(q: *Quests, words: *const story_.Strings, i: Instance, stage: StageId, text: story_.TextId, language: run.Language) (Error || run.text.Error)!Said {
     _ = q.say_arena.reset(.retain_capacity);
     q.met = null;
     const a = q.say_arena.allocator();
@@ -1136,7 +1141,10 @@ pub fn say(q: *Quests, words: *const story_.Strings, i: Instance, stage: StageId
         .roles = try q.rolesFor(a, i, st),
         .met = &q.met,
     };
-    return run.text.render(cx, words, text);
+    const filled = try run.text.fill(cx, words, text);
+    const worded = try run.text.write(a, q.story, words, text, &filled);
+    try run.text.move(cx, text, worded.shown);
+    return .{ .words = worded.words, .marks = worded.marks };
 }
 
 const testing = @import("testing.zig");

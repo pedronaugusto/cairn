@@ -4,6 +4,22 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- `Quests.say` returns a `Said`, the words and the marks among them, where it returned the words: write
+  `(try quests.say(…)).words`.
+- cairn is written for the riverrun after 0.2.3: a tree with rows the reader refused, marks among words, and conditions
+  with names.
+
+### Added
+
+- `Quests.Said` (`cairn.Said`): a journal line's marks, `The [wave]river[/wave] moved.`, each by its key, its values
+  and the bytes of the words it is on.
+- A quest's checks see through a condition with a name: two endings one keeps apart, and a quest stuck by one, are
+  decided as if its words were written there.
+- What the reader refused of a quest is told once: no second error follows from a refused row, and a quest is not said
+  to be stuck, or never to end, for a row that is missing.
+
 ## [0.2.3] - 2026-12-27
 
 ### Changed

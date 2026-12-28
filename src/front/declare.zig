@@ -21,7 +21,8 @@ pub fn declare(a: std.mem.Allocator, s: *const ast.Section, files: []const ast.F
     var out: std.ArrayList(Declared) = .empty;
     const scope = written.scopeOf(s);
     var stages: std.ArrayList(ast.Name) = .empty;
-    for (s.subsections) |*p| try stages.append(a, p.name);
+    // a name riverrun refused, or refuses for being there twice, brings nothing
+    for (s.subsections) |*p| if (riverrun.syntax.isName(p.name.text) and written.part(s, p.name.text) == p) try stages.append(a, p.name);
     for (try written.inherited(a, files, s)) |i| try stages.append(a, .{ .text = i.part.name.text, .span = s.name.span });
     for (stages.items) |n| try out.append(a, .{ .scope = scope, .fact = .{ .span = n.span, .name = n, .type = .boolean, .game = true }, .within = true });
     const at = s.name.span;

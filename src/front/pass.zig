@@ -62,6 +62,8 @@ fn formulas(a: std.mem.Allocator, story: *const check_.Checked, q: read_.Quest) 
 }
 
 fn decide(c: *check_.Checker, a: std.mem.Allocator, story: *const check_.Checked, effects: *const analysis.Effects, stages: *const Stages, q: read_.Quest) error{OutOfMemory}!void {
+    // an ending refused as it was read is not one the quest lacks
+    if (q.refused) return;
     const f = try formulas(a, story, q) orelse return;
     // two endings that can hold at once would end the quest twice
     for (q.stages, 0..) |x, i| if (x.kind.ends()) for (q.stages[i + 1 ..], i + 1..) |y, j| if (y.kind.ends()) {

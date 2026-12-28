@@ -125,14 +125,26 @@ fn into(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, 
             },
             else => {},
         },
-        .name => if (factOf(checked, e)) |f| if (checked.facts[f.raw()].type == .boolean) {
-            return out.append(arena, .{ .atom = try atoms.index(arena, .{ .flag = f }) });
+        .name => {
+            // a condition by its name asks what it is made of
+            if (named(checked, e)) |when| return into(arena, checked, atoms, when, out);
+            if (factOf(checked, e)) |f| if (checked.facts[f.raw()].type == .boolean) {
+                return out.append(arena, .{ .atom = try atoms.index(arena, .{ .flag = f }) });
+            };
         },
         else => {},
     }
     // what cannot be decided here is free
     if (constant(checked, e)) |b| return out.append(arena, if (b) .yes else .no);
     try out.append(arena, .{ .atom = try atoms.index(arena, .{ .free = e }) });
+}
+
+/// What the condition `e` names is made of, where it names one. riverrun refuses a condition that comes back to itself,
+/// and one made of others too deep.
+pub fn named(checked: *const check.Checked, e: *const ast.Expr) ?*const ast.Expr {
+    const t = checked.exprs.get(e) orelse return null;
+    const ref = t.ref orelse return null;
+    return if (ref == .condition) checked.conditions[ref.condition.raw()].when else null;
 }
 
 // A bool constant, where `e` names one.
@@ -230,24 +242,36 @@ pub const Effects = struct {
     pub fn of(arena: std.mem.Allocator, checked: *const check.Checked) error{OutOfMemory}!Effects {
         var e: Effects = .{};
         for (checked.sections) |s| {
-            try e.body(arena, checked, s.node.body);
-            for (s.node.subsections) |p| try e.body(arena, checked, p.body);
+            try e.body(arena, checked, s, s.node.body);
+            for (s.node.subsections) |p| try e.body(arena, checked, s, p.body);
         }
         return e;
     }
 
-    fn body(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, stmts: []const ast.Stmt) error{OutOfMemory}!void {
+    fn body(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, s: sym.Section, stmts: []const ast.Stmt) error{OutOfMemory}!void {
         for (stmts) |*st| switch (st.kind) {
-            .line => |l| try e.body(arena, checked, l.effects),
-            .choice => |ch| try e.body(arena, checked, ch.body),
+            .line => |l| try e.body(arena, checked, s, l.effects),
+            .choice => |ch| try e.body(arena, checked, s, ch.body),
             .cond => |k| {
-                try e.body(arena, checked, k.body);
-                try e.body(arena, checked, k.otherwise);
+                try e.body(arena, checked, s, k.body);
+                try e.body(arena, checked, s, k.otherwise);
             },
-            .gather => |g| if (g.then) |then| try e.body(arena, checked, then[0..1]),
+            .gather => |g| if (g.then) |then| try e.body(arena, checked, s, then[0..1]),
             .effect => |*eff| try e.effect(arena, checked, eff, st.span),
+            .broken => |b| {
+                // what the refused effect writes is not known, only the fact it names
+                if (b.writes) |n| if (try written(arena, checked, s, n.text)) |f| try e.add(arena, .{ .fact = f, .what = .any, .span = st.span });
+                try e.body(arena, checked, s, b.body);
+            },
             .flow, .flow_if => {},
         };
+    }
+
+    // The fact an effect of section `s` names: its own first, then its module's and the root's.
+    fn written(arena: std.mem.Allocator, checked: *const check.Checked, s: sym.Section, name: []const u8) error{OutOfMemory}!?sym.FactId {
+        const own = checked.value_names.map.get(.{ .module = s.module, .name = try arena.print("{s}.{s}", .{ s.name, name }) });
+        const found = own orelse checked.value_names.find(s.module, name) orelse return null;
+        return if (found == .fact) found.fact else null;
     }
 
     fn effect(e: *Effects, arena: std.mem.Allocator, checked: *const check.Checked, eff: *const ast.Effect, span: Span) error{OutOfMemory}!void {
@@ -262,10 +286,14 @@ pub const Effects = struct {
             .fact, .own => |f| f,
             else => return,
         };
-        const gop = try e.of_fact.getOrPut(arena, fact);
+        try e.add(arena, .{ .fact = fact, .what = what, .span = span });
+    }
+
+    fn add(e: *Effects, arena: std.mem.Allocator, x: Effect) error{OutOfMemory}!void {
+        const gop = try e.of_fact.getOrPut(arena, x.fact);
         if (!gop.found_existing) gop.value_ptr.* = .empty;
         try gop.value_ptr.append(arena, @intCast(e.list.items.len)); // safe: effects are fewer than a u32
-        try e.list.append(arena, .{ .fact = fact, .what = what, .span = span });
+        try e.list.append(arena, x);
     }
 
     /// How the story can move atom `i` of `atoms`: for a fact the game writes, any way it can go. A `one of` leaves

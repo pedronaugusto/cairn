@@ -183,8 +183,17 @@ fn namesIn(a: std.mem.Allocator, e: *const ast.Expr, r: *const ast.Section, out:
             try namesIn(a, b.lhs, r, out);
             try namesIn(a, b.rhs, r, out);
         },
+        // what stood whole before the reader's refusal
+        .broken => |before| if (before) |b| try namesIn(a, b, r, out),
         .int, .string, .boolean => {},
     }
+}
+
+/// Whether the reader refused the name of `p` or a row of it, and said why: what `p` was to be is not all known.
+pub fn refused(p: *const ast.Subsection) bool {
+    if (!riverrun.syntax.isName(p.name.text)) return true;
+    for (p.body) |st| if (st.kind == .broken) return true;
+    return false;
 }
 
 // ---------------------------------------------------------------- what a part writes
@@ -213,13 +222,14 @@ fn exprsOf(st: *const ast.Stmt, to: anytype) error{OutOfMemory}!void {
                 try to.expr(&x.amount);
             },
         },
-        else => {},
+        .broken => |b| for (b.body) |*x| try exprsOf(x, to),
+        .cond, .choice, .gather, .flow, .flow_if => {},
     }
 }
 
 fn exprsIn(t: ast.Text, to: anytype) error{OutOfMemory}!void {
     for (t) |*piece| switch (piece.kind) {
-        .literal => {},
+        .literal, .mark => {},
         .value => |*e| try to.expr(e),
         .choose => |*ch| {
             try to.expr(&ch.cond);
@@ -272,6 +282,7 @@ fn callsIn(a: std.mem.Allocator, e: *const ast.Expr, out: *std.ArrayList(Written
             try callsIn(a, b.lhs, out);
             try callsIn(a, b.rhs, out);
         },
+        .broken => |before| if (before) |b| try callsIn(a, b, out),
         .name, .int, .string, .boolean => {},
     }
 }

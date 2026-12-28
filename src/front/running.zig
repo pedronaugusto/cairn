@@ -100,10 +100,13 @@ fn step(state: *anyopaque, told: *river.Running.Told) error{ OutOfMemory, Stoppe
             var texts: [32]story.TextId = undefined;
             const lines = q.lines(e.instance.quest, r.stage, &texts);
             const words = try told.arena.alloc([]const u8, lines.len);
-            for (words, lines) |*w, text| w.* = try told.arena.dupe(u8, q.say(st.words, e.instance, r.stage, text, .{}) catch |f| {
-                if (f == error.OutOfMemory) return error.OutOfMemory;
-                return told.stopAt(q.metAt(), "a journal line of `{s}` met {s}", .{ try stageOf(told.arena, st, e.instance, r.stage), describe(f) });
-            });
+            for (words, lines) |*w, text| {
+                const said = q.say(st.words, e.instance, r.stage, text, .{}) catch |f| {
+                    if (f == error.OutOfMemory) return error.OutOfMemory;
+                    return told.stopAt(q.metAt(), "a journal line of `{s}` met {s}", .{ try stageOf(told.arena, st, e.instance, r.stage), describe(f) });
+                };
+                w.* = try told.arena.dupe(u8, said.words);
+            }
             try told.say(.{ .what = "reached", .name = try stageOf(told.arena, st, e.instance, r.stage), .words = words, .effects = r.effects, .written = r.written });
         },
         .left => |stage| try told.say(.{ .what = "left", .name = try stageOf(told.arena, st, e.instance, stage) }),

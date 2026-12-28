@@ -23,7 +23,7 @@ pub fn run(gpa: std.mem.Allocator, story: *const riverrun.story.Story, words: *c
     for (quests.journal(errand, &entries)) |entry| {
         var texts: [4]riverrun.story.TextId = undefined;
         for (quests.lines(errand.quest, entry.stage, &texts)) |text| {
-            try out.print("- {s}\n", .{try quests.say(words, errand, entry.stage, text, .{})});
+            try out.print("- {s}\n", .{(try quests.say(words, errand, entry.stage, text, .{})).words});
         }
     }
 }

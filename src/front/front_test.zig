@@ -589,6 +589,102 @@ test "a condition nested as deep as one is written is never decided past what ho
     try expect.failure(error.PassFailed, build(text.written()));
 }
 
+test "a condition with a name is decided as the words it is made of" {
+    // `parted` holds once `dead` does, so `saved`, the only ending, never can from there
+    var b = try build(
+        \\facts:
+        \\  dead: bool
+        \\  asked: bool
+        \\conditions:
+        \\  parted   when { dead or gone_away }
+        \\  gone_away   when { dead and asked }
+        \\== q (quest)
+        \\= met     when { asked }
+        \\  [stage]
+        \\= saved   when { met and not parted }
+        \\  [outcome]
+        \\== a
+        \\* Ask.
+        \\  [asked = true]
+        \\  -> end
+        \\* Kill him.
+        \\  [dead = true]
+        \\  -> end
+    );
+    defer b.deinit();
+    try b.only(.err, 7, 4, "`q` can get stuck once `dead` holds: no outcome or failure can be reached from there");
+    // two endings one condition keeps apart
+    var apart = try build(
+        \\facts:
+        \\  met: bool   (game)
+        \\conditions:
+        \\  known   when { met }
+        \\== q (quest)
+        \\= named   when { known }
+        \\  [outcome]
+        \\= gone    when { not known }
+        \\  [fails]
+    );
+    defer apart.deinit();
+    try expect.equal(@as(usize, 0), apart.diags.list.items.len);
+}
+
+test "what the reader refused of a quest is said once: nothing is made of what is missing" {
+    // the effect that would set `asked` is refused: neither it nor the quest is said to be stuck
+    var effect = try build(
+        \\facts:
+        \\  asked: bool
+        \\  n: int   (game)
+        \\== q (quest)
+        \\= met   when { asked }
+        \\  [outcome]
+        \\== a
+        \\[asked + n = true]
+        \\-> end
+    );
+    defer effect.deinit();
+    try effect.only(.err, 8, 2, "an effect writes one fact, named before `=`: a sum is written after it, `[x = a + b]`");
+    // a row under a stage
+    var row = try build(
+        \\facts:
+        \\  asked: bool
+        \\== q (quest)
+        \\= over   when { asked }
+        \\  [outcome]
+        \\  ~ asked = true
+        \\== a
+        \\[asked = true]
+        \\-> end
+    );
+    defer row.deinit();
+    try row.only(.err, 6, 3, "`~` is gone: an effect is written in brackets, `[asked = true]`");
+}
+
+test "a journal line's marks are given beside its words, by their places in them" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  met: bool   (game)
+        \\== q (quest)
+        \\= seen   when { met }
+        \\  [outcome]
+        \\  The [wave 2]river[/wave] moved.
+    , .{});
+    defer p.deinit();
+    try p.set("met", .{ .boolean = true });
+    _ = try p.quests.step();
+    const words: runtime.story.Strings = try .init(p.built.compiled.?.words, .{});
+    const i = p.quest("q");
+    const seen = p.stage("q", "seen");
+    var texts: [1]runtime.story.TextId = undefined;
+    const said = try p.quests.say(&words, i, seen, p.quests.lines(i.quest, seen, &texts)[0], .{});
+    try std.testing.expectEqualStrings("The river moved.", said.words);
+    try expect.equal(@as(usize, 1), said.marks.len);
+    try std.testing.expectEqualStrings("wave", said.marks[0].key);
+    try expect.equal(@as(usize, 4), said.marks[0].start);
+    try expect.equal(@as(usize, 9), said.marks[0].end);
+}
+
 test "a stage nothing can reach is said, and a quest that never ends" {
     var b = try build(
         \\facts:
@@ -1666,7 +1762,7 @@ test "the journal of a quest that ended reads what a patch adds, counted from th
         const i: cairn.Instance = .{ .quest = new.quest(of[0]).quest, .key = of[1] };
         const accepted = new.stage(of[0], "accepted");
         var texts: [1]runtime.story.TextId = undefined;
-        const said = try new.quests.say(&words, i, accepted, new.quests.lines(i.quest, accepted, &texts)[0], .{});
+        const said = (try new.quests.say(&words, i, accepted, new.quests.lines(i.quest, accepted, &texts)[0], .{})).words;
         try std.testing.expectEqualStrings("It was 3 days ago.", said);
     }
 }

@@ -96,7 +96,8 @@ facts (player):
   stamp is refused in quests by the checker. *Protects:* incremental evaluation with no condition polled every
   step, and no copy of the host's state in facts.
 - **Effects** under a stage are emitted when it is reached: rewards, changes to facts, actions. cairn applies none.
-- **Journal entries** are a stage's lines, with stable ids, translated and voiced like dialogue.
+- **Journal entries** are a stage's lines, with stable ids, translated and voiced like dialogue. A line's marks
+  (`The [wave]river[/wave] moved.`) are given beside its words, as riverrun gives a scene's.
 - **A quest's own facts** are riverrun's: a `facts:` block under its heading, named within it (`asked` inside,
   `the_stranger.asked` outside), kept in the scope its `[scope …]` names, where its stages are, so they save together.
 - **Roles** are its own facts marked `(role)`, usually `ref`s, opaque handles the host owns (an entity, an item, a
@@ -294,11 +295,16 @@ cairn's pass runs inside riverrun's check, with riverrun's diagnostics:
   way there (`once fate is dead`). Conditions are formulas over booleans, a `one of` holding a value and a set
   holding an item, each moving only as the story's effects can move it (the game's any way); ints, queries and
   builtins are free atoms, so what depends on them is unknown and never reported; past 64 atoms, 64 values a
-  condition holds at once, or 32,768 states a quest is left unknown;
+  condition holds at once, or 32,768 states a quest is left unknown. A condition read by its name is decided as the
+  words it is made of;
 - **endings that can hold together**, refused where neither reads a free atom; the runtime refuses the rest
   (`TwoEndings`);
 - activation keys against the host's manifest of things of the kind `activation`;
 - a query without a stamp in a stage's condition (riverrun's check of every watched condition).
+
+A story is checked as it is typed, so the pass meets rows the reader refused. cairn says nothing of what such a row
+would have been: a part whose name or row was refused is not said to lack its kind, a fact a refused effect names may
+move any way, and what only a whole quest shows (stuck, never ending) waits until the quest is whole.
 
 Built.
 

@@ -150,7 +150,7 @@ var entries: [8]cairn.Entry = undefined;
 for (g.quests.journal(quest, &entries)) |entry| {
     var texts: [4]riverrun.story.TextId = undefined;
     for (g.quests.lines(quest.quest, entry.stage, &texts)) |text| {
-        try g.out.print("  {s}\n", .{try g.quests.say(&g.words, quest, entry.stage, text, .{})});
+        try g.out.print("  {s}\n", .{(try g.quests.say(&g.words, quest, entry.stage, text, .{})).words});
     }
 }
 ```

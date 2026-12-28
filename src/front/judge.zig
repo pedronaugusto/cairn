@@ -26,7 +26,7 @@ pub fn after(c: *Checker, t: Tagged) Error!void {
         const inherited = if (written.isQuest(s.*)) try written.inherited(c.arena, c.files, s.node) else &.{};
         for (inherited) |h| {
             if (std.mem.eql(u8, h.part.name.text, v)) break;
-        } else try c.err(t.tag.at(i), "`{s}` is not a stage of `{s}`", .{ v, s.name });
+        } else if (!try c.wasRefused(v)) try c.err(t.tag.at(i), "`{s}` is not a stage of `{s}`", .{ v, s.name });
     }
 }
 
@@ -43,7 +43,10 @@ pub fn keys(c: *Checker, t: Tagged) Error!void {
 /// `follows everyone`: `(quest rules)` sections.
 pub fn follows(c: *Checker, t: Tagged) Error!void {
     for (t.tag.values, 0..) |v, i| {
-        const id = c.sectionNamed(t.module, v) orelse return c.err(t.tag.at(i), "`{s}` is not a section", .{v});
+        const id = c.sectionNamed(t.module, v) orelse {
+            if (!try c.wasRefused(v)) try c.err(t.tag.at(i), "`{s}` is not a section", .{v});
+            continue;
+        };
         if (!written.isRules(c.section(id).*)) try c.err(t.tag.at(i), "`{s}` is not `(quest rules)`", .{v});
     }
 }

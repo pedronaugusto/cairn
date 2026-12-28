@@ -13,6 +13,7 @@ pub const Status = Quests.Status;
 pub const Event = Quests.Event;
 pub const Step = Quests.Step;
 pub const Entry = Quests.Entry;
+pub const Said = Quests.Said;
 pub const Options = Quests.Options;
 pub const Error = Quests.Error;
 pub const max_rounds = Quests.max_rounds;

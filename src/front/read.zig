@@ -68,6 +68,8 @@ pub const Quest = struct {
     roles: []const sym.FactId,
     stages: []const Stage,
     calls: []const Call,
+    /// Whether the reader refused a row of one of its stages: what only the whole quest shows is not known.
+    refused: bool = false,
 };
 
 pub const Read = struct {
@@ -130,7 +132,12 @@ const Reader = struct {
             st.roles = try r.identity(roles);
             try stages.append(r.a, st);
         }
-        for (try written.inherited(r.a, r.checked.files, s.node)) |h| if (try r.inherit(id, roles, h)) |st| try stages.append(r.a, st);
+        var refused = false;
+        for (s.parts) |p| refused = refused or written.refused(p.node);
+        for (try written.inherited(r.a, r.checked.files, s.node)) |h| {
+            refused = refused or written.refused(h.part);
+            if (try r.inherit(id, roles, h)) |st| try stages.append(r.a, st);
+        }
         if (stages.items.len > block.max_stages) try r.problem(s.node.name.span, "`{s}` has {d} stages, more than {d}", .{ s.name, stages.items.len, block.max_stages });
         if (stages.items.len > block.max_stages) stages.shrinkRetainingCapacity(block.max_stages);
         try r.keysBound(s, stages.items);
@@ -138,7 +145,7 @@ const Reader = struct {
         const ends = for (stages.items) |st| {
             if (st.kind.ends()) break true;
         } else false;
-        if (!ends) try r.warning(s.node.name.span, "`{s}` has no outcome and no failure, so it never ends", .{s.name});
+        if (!ends and !refused) try r.warning(s.node.name.span, "`{s}` has no outcome and no failure, so it never ends", .{s.name});
         return .{
             .section = id,
             .repeat = written.repeats(s.node),
@@ -150,6 +157,7 @@ const Reader = struct {
             .roles = roles,
             .stages = stages.items,
             .calls = try r.calls(s, stages.items),
+            .refused = refused,
         };
     }
 
@@ -184,7 +192,8 @@ const Reader = struct {
         const s = r.checked.sections[owner.raw()];
         const p = s.parts[index].node;
         const kind = written.kindOf(p) orelse {
-            try r.problem(p.name.span, "`{s}` is a stage, an objective, an outcome or a failure: mark it with one of `stage`, `objective`, `outcome` or `fails`", .{p.name.text});
+            // the row refused may be the one that says it
+            if (!written.refused(p)) try r.problem(p.name.span, "`{s}` is a stage, an objective, an outcome or a failure: mark it with one of `stage`, `objective`, `outcome` or `fails`", .{p.name.text});
             return null;
         };
         const live = written.has(p.tags, "live");
@@ -215,10 +224,11 @@ const Reader = struct {
     fn journal(st: ast.Stmt) bool {
         return switch (st.kind) {
             .line => |l| for (l.effects) |e| {
-                if (e.kind != .effect) break false;
+                if (e.kind != .effect and e.kind != .broken) break false;
             } else true,
-            .effect => true,
-            else => false,
+            // what the reader refused is said already
+            .effect, .broken => true,
+            .cond, .choice, .gather, .flow, .flow_if => false,
         };
     }
 
