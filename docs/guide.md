@@ -163,6 +163,10 @@ for (g.quests.journal(quest, &entries)) |entry| {
 }
 ```
 
+For a stage not reached, `why` says what its condition still waits for. Each comparison comes with what its two sides
+hold now, so an objective `when { count(wolf_pelt) >= 10 }` can be shown as 7 of 10. What it returns is made in the
+arena it is given, and it changes nothing, so the game may ask whenever the journal is opened.
+
 `status` says how it stands: `active`, `done`, `failed` or `given_up`.
 
 ## Give one up

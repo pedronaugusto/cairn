@@ -14,11 +14,14 @@ pub const Event = Quests.Event;
 pub const Step = Quests.Step;
 pub const Entry = Quests.Entry;
 pub const Said = Quests.Said;
+pub const Why = Quests.Why;
 pub const Options = Quests.Options;
 pub const Error = Quests.Error;
 pub const max_rounds = Quests.max_rounds;
 /// The active set's keys and entries.
 pub const Active = @import("cairn/Active.zig");
+/// What a stage not reached waits for, as `Quests.why` says it.
+pub const why = @import("cairn/why.zig");
 /// cairn's block in a compiled story, which its compile pass writes and `Quests` reads.
 pub const block = @import("cairn/block.zig");
 
@@ -26,6 +29,7 @@ test {
     _ = Quests;
     _ = Active;
     _ = block;
+    _ = why;
     _ = @import("cairn/load.zig");
     _ = @import("cairn/ids.zig");
     _ = @import("cairn/block_test.zig");

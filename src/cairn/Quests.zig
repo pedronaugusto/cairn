@@ -26,6 +26,7 @@ const riverrun = @import("riverrun");
 const block = @import("block.zig");
 const load_ = @import("load.zig");
 const Active = @import("Active.zig");
+const why_ = @import("why.zig");
 
 const Quests = @This();
 const facts = riverrun.facts;
@@ -101,6 +102,29 @@ pub const Event = struct {
         activated: Active.Key,
         deactivated: Active.Key,
     };
+};
+
+/// Why a stage is not reached, by `why`.
+pub const Why = union(enum) {
+    /// It is.
+    reached,
+    /// The instance has not started, and waits for this.
+    not_started: enum {
+        /// The host's `start`: the quest is one only the host starts.
+        host,
+        /// Its roles, by the host's `bind`.
+        roles,
+        /// A first stage of the quest, which this is not.
+        first_stage,
+    },
+    /// The instance is over, done, failed or given up, without it.
+    over: Status,
+    /// The host's `giveUp`: no condition reaches it.
+    giving_up,
+    /// The next step: its condition holds now.
+    next_step,
+    /// What its condition waits for: a tree, each need followed by those one deeper that it holds.
+    waits: []const why_.Need,
 };
 
 /// What a step did, or a `giveUp`, valid until the next of either.
@@ -568,6 +592,30 @@ pub fn giveUp(q: *Quests, i: Instance) Error!Step {
     return .{ .events = q.events.items };
 }
 
+/// Why the instance has not reached the stage: what its condition still waits for, each part as the story writes it with
+/// what its sides hold now (`asked >= 3`, 1 and 3), or what comes before that. It is worked out from the facts as they
+/// are, by the evaluation a step makes, and changes nothing: for a journal that shows how far, `7 of 10`, and for tools.
+/// Of a quest that starts itself and has not, its first stages are told as if it had, for they are what starts it. What
+/// is returned is in `a`. A condition that cannot be evaluated is its named error, met at `metAt`.
+pub fn why(q: *Quests, a: std.mem.Allocator, i: Instance, stage: StageId) Error!Why {
+    const p = q.plan(i.quest);
+    const st = p.stages[stage.raw()];
+    if (q.reached(i, stage)) return .reached;
+    switch (q.status(i)) {
+        .idle => {
+            if (!p.starts_itself) return .{ .not_started = .host };
+            if (p.roles.len > 0 and !q.bound(i.quest.raw())) return .{ .not_started = .roles };
+            if (!opens(st)) return .{ .not_started = .first_stage };
+        },
+        .active => if (st.kind == .given_up) return .giving_up,
+        .done, .failed, .given_up => |s| return .{ .over = s },
+    }
+    q.met = null;
+    const names: why_.Names = .{ .plan = q.loaded.plan, .quest = i.quest.raw() };
+    const needs = try why_.needs(a, try q.context(a, i, st), names, .{ .start = st.when.start, .len = st.when.len });
+    return if (needs) |n| .{ .waits = n } else .next_step;
+}
+
 // The run of an instance under way.
 fn runOf(q: *const Quests, i: Instance) ?u32 {
     if (q.status(i) != .active) return null;
@@ -673,8 +721,13 @@ fn watchAll(q: *Quests, r: u32) Error!void {
 // The stages a quest that starts itself starts at: those with no `after`.
 fn watchStarts(q: *Quests, r: u32) Error!void {
     const p = q.loaded.plan.quests[q.runs.items[r].quest];
-    // a quest starts by a first stage of its own: one it inherits from shared rules is reached once it has started
-    for (p.stages, 0..) |st, k| if (st.after.len == 0 and !st.inherited and st.kind != .given_up) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
+    for (p.stages, 0..) |st, k| if (opens(st)) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
+}
+
+// Whether a quest starts by this stage: a first stage of its own, for one it inherits from shared rules is reached once
+// it has started.
+fn opens(st: block.Stage) bool {
+    return st.after.len == 0 and !st.inherited and st.kind != .given_up;
 }
 
 fn unwatchStage(q: *Quests, r: u32, k: u8) Error!void {
@@ -838,8 +891,8 @@ fn fail(q: *Quests, f: Met) Error!Step {
     return if (q.failed) f.err else .{ .events = q.events.items };
 }
 
-/// What of the story the named error the last `step`, `giveUp` or `say` returned was met at: a stage's condition, one of
-/// its effects, or a value in a journal line; null where it is about nothing written (`TwoEndings`, `NoFixedPoint`).
+/// What of the story the named error the last `step`, `giveUp`, `why` or `say` returned was met at: a stage's condition,
+/// one of its effects, or a value in a journal line; null where it is about nothing written (`TwoEndings`, `NoFixedPoint`).
 pub fn metAt(q: *const Quests) ?story_.At {
     return q.met orelse q.watch.met;
 }
@@ -1086,7 +1139,7 @@ fn effectsOf(q: *Quests, r: u32, st: block.Stage) Error!struct { effects: []cons
     const a = q.step_arena.allocator();
     var out: std.ArrayList(facts.Effect) = .empty;
     var written: std.ArrayList(u32) = .empty;
-    const cx = try q.context(a, r, st);
+    const cx = try q.context(a, q.instanceOf(r), st);
     const ahead = try q.emittedOver();
     // `since` and `before` read what the effects before them leave, as the facts are read
     q.answers.store = ahead.store();
@@ -1108,16 +1161,16 @@ fn effectsOf(q: *Quests, r: u32, st: block.Stage) Error!struct { effects: []cons
     return .{ .effects = out.items, .written = written.items };
 }
 
-fn context(q: *Quests, a: std.mem.Allocator, r: u32, st: block.Stage) Error!run.eval.Context {
-    const x = q.runs.items[r];
+// What a stage's condition, its effects and its lines are evaluated in, for the instance: what they make is in `a`.
+fn context(q: *Quests, a: std.mem.Allocator, i: Instance, st: block.Stage) error{OutOfMemory}!run.eval.Context {
     return .{
         .story = q.story,
         .store = q.now,
         .host = q.host,
-        .call = .{ .flow = run.no_flow, .owners = q.owners, .this = x.key },
+        .call = .{ .flow = run.no_flow, .owners = q.owners, .this = i.key },
         .arena = a,
         .builtins = q.builtins(),
-        .roles = try q.rolesFor(a, q.instanceOf(r), st),
+        .roles = try q.rolesFor(a, i, st),
         .met = &q.met,
     };
 }
@@ -1207,17 +1260,8 @@ pub fn say(q: *Quests, words: *const story_.Strings, i: Instance, stage: StageId
     q.met = null;
     const a = q.say_arena.allocator();
     const st = q.plan(i.quest).stages[stage.raw()];
-    const cx: run.eval.Context = .{
-        .story = q.story,
-        .store = q.now,
-        .host = q.host,
-        .call = .{ .flow = run.no_flow, .owners = q.owners, .this = i.key },
-        .arena = a,
-        .builtins = q.builtins(),
-        .language = language,
-        .roles = try q.rolesFor(a, i, st),
-        .met = &q.met,
-    };
+    var cx = try q.context(a, i, st);
+    cx.language = language;
     const filled = try run.text.fill(cx, words, text);
     const worded = try run.text.write(a, q.story, words, text, &filled);
     try run.text.move(cx, text, worded.shown);

@@ -14,7 +14,9 @@
 //! instance each time), `:bind QUEST ROLE=THING…`, the game's `bind` of
 //! the roles of a quest that starts itself, before it does, and
 //! `:give_up QUEST`, the game's `giveUp` of one under way (a repeat quest's
-//! says which, `which=2`).
+//! says which, `which=2`). `:why QUEST` changes nothing: it says of each
+//! stage still to be reached what its condition waits for, and how far that
+//! is.
 
 const std = @import("std");
 const river = @import("riverrun-compiler");
@@ -30,6 +32,7 @@ pub const running: river.Running = .{ .name = "cairn", .start = start, .stop = s
     .{ .name = "start", .object = "quest", .help = "the game starts a quest, its roles given (a repeat quest's next instance)", .forms = everyQuest, .run = startQuest },
     .{ .name = "bind", .object = "quest", .help = "the game gives a quest that starts itself its roles, before it starts", .forms = selfStarting, .run = bindQuest },
     .{ .name = "give_up", .object = "quest", .help = "the player gives up a quest under way (of a repeat quest, the instance `which`)", .forms = everyInstance, .run = giveUp },
+    .{ .name = "why", .object = "quest", .help = "why each stage still to be reached is not (of a repeat quest, the instance `which`)", .forms = everyInstance, .run = whyNot },
 } };
 
 const State = struct {
@@ -180,6 +183,98 @@ fn giveUp(state: *anyopaque, form: usize, args: []const facts.Value, told: *rive
         else => return told.stopAt(st.quests.metAt(), "giving up `{s}` met {s}", .{ name, describe(e) }),
     };
     try tell(st, done, told);
+}
+
+fn whyNot(state: *anyopaque, form: usize, args: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const st: *State = @ptrCast(@alignCast(state)); // safe: made by `start` from a *State
+    const i = try instanceOf(st, try everyInstance(state, told.arena), form, args, told);
+    const name = try instanceName(told.arena, st, i);
+    for (st.quests.quests()[i.quest.raw()].stages, 0..) |_, k| {
+        const stage: cairn.StageId = .fromRaw(@intCast(k)); // safe: at most max_stages
+        const why = st.quests.why(told.arena, i, stage) catch |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            return told.stopAt(st.quests.metAt(), "the condition of `{s}` met {s}", .{ try stageOf(told.arena, st, i, stage), describe(e) });
+        };
+        const words: []const []const u8 = switch (why) {
+            // each stage of the quest would say the same
+            .over => return told.refuse("`{s}` is over: nothing of it is still to be reached", .{name}),
+            .not_started => |waits| switch (waits) {
+                .host => return told.refuse("`{s}` has not started: the game starts it, `:start {s}`", .{ name, questName(st, i.quest) }),
+                .roles => return told.refuse("`{s}` has not started: the game gives it its roles first, `:bind {s}`", .{ name, questName(st, i.quest) }),
+                // what starts the quest is what is waited for
+                .first_stage => continue,
+            },
+            .reached, .giving_up => continue,
+            .next_step => &.{"its condition holds"},
+            .waits => |needs| try waitedFor(told.arena, st, needs),
+        };
+        try told.say(.{ .what = "why", .name = try stageOf(told.arena, st, i, stage), .words = words });
+    }
+}
+
+// What a condition waits for, a row each, a group's under it.
+fn waitedFor(a: std.mem.Allocator, st: *const State, needs: []const cairn.why.Need) error{OutOfMemory}![]const []const u8 {
+    const out = try a.alloc([]const u8, needs.len);
+    for (out, needs) |*row, need| {
+        var w: std.ArrayList(u8) = .empty;
+        for (0..need.depth) |_| try w.appendSlice(a, "  ");
+        switch (need.what) {
+            .all => try w.appendSlice(a, "all of:"),
+            .any => try w.appendSlice(a, "any of:"),
+            .term => |t| {
+                try w.appendSlice(a, t.words);
+                // a side the story writes out is said by the words
+                if (t.sides) |sides| {
+                    var said = false;
+                    for ([_]cairn.why.Side{ sides.left, sides.right }) |side| if (!side.written(st.story)) {
+                        try w.print(a, "{s}{s}", .{ if (said) ", " else " (now ", try valueText(a, st, side) });
+                        said = true;
+                    };
+                    if (said) try w.append(a, ')');
+                }
+            },
+        }
+        row.* = w.items;
+    }
+    return out;
+}
+
+// What one side of a comparison holds, as the player knows it.
+fn valueText(a: std.mem.Allocator, st: *const State, side: cairn.why.Side) error{OutOfMemory}![]const u8 {
+    const s = st.story;
+    switch (side.value) {
+        .boolean => |b| return if (b) "true" else "false",
+        .int => |n| return a.print("{d}", .{n}),
+        .text => |t| return a.print("\"{s}\"", .{t}),
+        .ref => |handle| {
+            if (handle == facts.Value.no_ref) return "nothing";
+            return st.stand_in.name(st.stand_in.ctx, kindOf(s, side.terms), handle) orelse "a thing of the game's";
+        },
+        .one_of => |k| {
+            const items = s.items(run.eval.enumeration(s, side.terms) orelse return a.print("{d}", .{k}));
+            return if (k < items.len) s.item(items.start + k) else a.print("{d}", .{k});
+        },
+        .set_of => |set| {
+            const items = s.items(run.eval.enumeration(s, side.terms) orelse return a.print("{d} of them", .{set.count()}));
+            var out: std.ArrayList(u8) = .empty;
+            for (0..items.len) |k| if (set.isSet(k)) {
+                try out.print(a, "{s}{s}", .{ if (out.items.len > 0) ", " else "", s.item(items.start + @as(u32, @intCast(k))) }); // safe: below a u32 length
+            };
+            return if (out.items.len > 0) out.items else "none";
+        },
+    }
+}
+
+// The kind of thing the terms come to, by the last of them.
+fn kindOf(s: *const story.Story, terms: story.Range) []const u8 {
+    const t = s.term(terms.start + terms.len - 1);
+    const kind = switch (t.op) {
+        .fact, .keyed, .role => s.fact(.fromRaw(@intCast(t.arg))).ref_kind, // safe: validated to a fact id
+        .query => if (s.externFn(.fromRaw(@intCast(t.arg))).returns) |r| r.ref_kind else null, // safe: validated to an extern id
+        .thing => return s.thing(t.arg).kind,
+        else => null,
+    };
+    return if (kind) |k| s.refKind(k) else "";
 }
 
 // The quests that start themselves and have roles, which the game gives them before they do.

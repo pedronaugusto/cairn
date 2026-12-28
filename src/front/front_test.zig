@@ -263,6 +263,7 @@ test "any text through riverrun's reader, checker and compiler with cairn regist
             "cast:",                                "  tom  \"Tom\"",                                              "extern:",                                   "  name(who: ref of person) -> text",
             "",                                     "#",                                                           "= h   when { n + 1 > 2 }\n  [stage]",       "  [n += 2 - 1]",
             "  n2: int from 0 to 9",                "= i   when { n2 - n >= 0 and met }\n  [objective] [after h]", "  [carried += pelt] [n2 = n + 1]",          "  [stage] [after a, b]",
+            "= j\n  [given_up]\n  [n2 = 0]",        "= k   when { reached(a) + reached(h) >= 1 }\n  [stage]",
         };
 
         // One change to `text`: a byte replaced, cut or added, a line cut, doubled or moved, or the end cut off.
@@ -310,6 +311,19 @@ const quests: tools.trial.Package = .{
             };
             defer q.deinit();
             for (0..8) |_| _ = q.step() catch return;
+            // each stage says why it is not reached, and each quest is given up and taken again
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            for (q.quests(), 0..) |p, n| {
+                const i: cairn.Instance = .{ .quest = .fromRaw(@intCast(n)) };
+                for (0..p.stages.len) |k| {
+                    if (q.why(arena.allocator(), i, .fromRaw(@intCast(k)))) |_| {} else |e| if (e == error.OutOfMemory) return error.OutOfMemory;
+                }
+                if (q.status(i) != .active or p.repeat) continue;
+                _ = q.giveUp(i) catch continue;
+                if (p.roles.len == 0) _ = q.start(i.quest, &.{}) catch continue;
+            }
+            _ = q.step() catch return;
         }
 
         // A block the loader refuses, or a host it is not bound to: what cairn's pass and riverrun's walk wrote.
@@ -2253,6 +2267,298 @@ test "a stage of another quest goes when that is taken again, unless it ended it
     );
     defer stays.deinit();
     try stays.only(.err, 8, 4, "`q` can get stuck once `other.over` holds: no outcome or failure can be reached from there");
+}
+
+// A need as a test writes it: how deep it stands, what a group asks of those under it or what has to hold, and the two
+// ints a comparison of ints holds.
+const Wants = struct { u32, []const u8, ?[2]i64 };
+
+fn waitsFor(why: cairn.Why, want: []const Wants) !void {
+    if (why != .waits) return error.TestExpectedWaits;
+    errdefer for (why.waits) |n| std.debug.print("{d} {s}\n", .{ n.depth, if (n.what == .term) n.what.term.words else @tagName(n.what) });
+    try expect.equal(want.len, why.waits.len);
+    for (want, why.waits) |w, n| {
+        try expect.equal(w[0], n.depth);
+        try std.testing.expectEqualStrings(w[1], if (n.what == .term) n.what.term.words else @tagName(n.what));
+        if (w[2]) |holds| {
+            try expect.equal(holds[0], n.what.term.sides.?.left.value.int);
+            try expect.equal(holds[1], n.what.term.sides.?.right.value.int);
+        }
+    }
+}
+
+test "why a stage is not reached: what its condition still waits for, group by group, and how far each is" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  a: bool   (game)
+        \\  b: bool   (game)
+        \\  c: bool   (game)
+        \\  n: int   (game)
+        \\  carrying: set of needles, money   (game)
+        \\  place: one of stall, mill   (game)
+        \\conditions:
+        \\  empty_handed   when { not (c or carrying has money) }
+        \\== q (quest)
+        \\  [start host]
+        \\= over   when { a and (n >= 3 or not b) and empty_handed and place = mill }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const i = p.quest("q");
+    const over = p.stage("q", "over");
+    try expect.equal(cairn.Why{ .not_started = .host }, try p.quests.why(a, i, over));
+    _ = try p.quests.start(i.quest, &.{});
+    try p.set("b", .{ .boolean = true });
+    try p.set("c", .{ .boolean = true });
+    try p.set("n", .{ .int = 1 });
+    var money: facts.Set = .empty;
+    money.set(1);
+    try p.set("carrying", .{ .set_of = money });
+    const all = try p.quests.why(a, i, over);
+    try waitsFor(all, &.{
+        .{ 0, "all", null },
+        .{ 1, "a", null },
+        .{ 1, "any", null },
+        .{ 2, "n >= 3", .{ 1, 3 } },
+        .{ 2, "not b", null },
+        .{ 1, "not c", null },
+        .{ 1, "carrying hasnt money", null },
+        .{ 1, "place = mill", null },
+    });
+    const n = all.waits[3].what.term.sides.?;
+    try std.testing.expect(!n.left.written(&p.story));
+    try std.testing.expect(n.right.written(&p.story));
+    try std.testing.expect(all.waits[6].what.term.sides.?.left.value.set_of.isSet(1));
+    try expect.equal(@as(u16, 0), all.waits[7].what.term.sides.?.left.value.one_of);
+    // what comes to hold is waited for no more, and a group of one is that one
+    try p.set("a", .{ .boolean = true });
+    try p.set("b", .{ .boolean = false });
+    try p.set("carrying", .{ .set_of = .empty });
+    try waitsFor(try p.quests.why(a, i, over), &.{ .{ 0, "all", null }, .{ 1, "not c", null }, .{ 1, "place = mill", null } });
+    try p.set("c", .{ .boolean = false });
+    try waitsFor(try p.quests.why(a, i, over), &.{.{ 0, "place = mill", null }});
+    try p.set("place", .{ .one_of = 1 });
+    try expect.equal(cairn.Why.next_step, try p.quests.why(a, i, over));
+    _ = try p.quests.step();
+    try expect.equal(cairn.Why.reached, try p.quests.why(a, i, over));
+}
+
+test "what a stage waits for is written with the quest's own names, its roles, what it counts and what the game answers" {
+    const World = struct {
+        fn count(n: *i64, _: runtime.run.Context, _: u64) i64 {
+            return n.*;
+        }
+    };
+    var coins: i64 = 7;
+    var p: Played = undefined;
+    try p.initWith(
+        \\facts:
+        \\  day: int   (clock)
+        \\  gold: int   (game)
+        \\  dead(person): bool   (game)
+        \\  met: bool   (game)
+        \\extern:
+        \\  count(who: ref of person) -> int (reads stock(who))
+        \\== job (quest)
+        \\  [repeat]
+        \\facts:
+        \\  giver: ref of person   (role)
+        \\  swept: int   (game)
+        \\= taken     when { true }
+        \\  [stage]
+        \\= sweep     when { swept >= 2 }
+        \\  [objective]
+        \\= feed      when { count(giver) = 10 }
+        \\  [objective]
+        \\= dawdled   when { since(taken, day) > 3 and not dead(giver) }
+        \\  [stage]
+        \\= paid      when { reached(sweep) + reached(feed) > 1 and gold - (day + swept) != 0 }
+        \\  [outcome]
+        \\= quit
+        \\  [given_up]
+        \\== everyone (quest rules)
+        \\facts:
+        \\  giver: ref of person   (role)
+        \\= orphaned   when { dead(giver) and met }
+        \\  [fails]
+    , .{}, &coins, .{ .count = World.count });
+    defer p.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const i = try p.quests.start(p.quest("job").quest, &.{.{ .ref = 41 }});
+    try expect.equal(cairn.Why.next_step, try p.quests.why(a, i, p.stage("job", "taken")));
+    _ = try p.quests.step();
+    try p.set("day", .{ .int = 2 });
+    try p.set("gold", .{ .int = 3 });
+    try p.memory.setKey(p.fact("job.swept"), i.key, .{ .int = 1 });
+    try waitsFor(try p.quests.why(a, i, p.stage("job", "sweep")), &.{.{ 0, "swept >= 2", .{ 1, 2 } }});
+    try waitsFor(try p.quests.why(a, i, p.stage("job", "feed")), &.{.{ 0, "count(giver) = 10", .{ 7, 10 } }});
+    try waitsFor(try p.quests.why(a, i, p.stage("job", "dawdled")), &.{.{ 0, "since(taken, day) > 3", .{ 2, 3 } }});
+    try waitsFor(try p.quests.why(a, i, p.stage("job", "paid")), &.{
+        .{ 0, "all", null },
+        .{ 1, "reached(sweep) + reached(feed) > 1", .{ 0, 1 } },
+        .{ 1, "gold - (day + swept) != 0", .{ 0, 0 } },
+    });
+    try waitsFor(try p.quests.why(a, i, p.stage("job", "orphaned")), &.{ .{ 0, "all", null }, .{ 1, "dead(giver)", null }, .{ 1, "met", null } });
+    try expect.equal(cairn.Why.giving_up, try p.quests.why(a, i, p.stage("job", "quit")));
+    _ = try p.quests.giveUp(i);
+    try expect.equal(cairn.Why{ .over = .given_up }, try p.quests.why(a, i, p.stage("job", "paid")));
+}
+
+test "of a quest that starts itself, its first stages say what starts it" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  day: int   (clock)
+        \\  met: bool   (game)
+        \\== q (quest)
+        \\facts:
+        \\  n: int   (role)
+        \\= seen   when { met and day >= n }
+        \\  [stage]
+        \\= over   when { seen and day >= 9 }
+        \\  [outcome] [after seen]
+    , .{});
+    defer p.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const i = p.quest("q");
+    try expect.equal(cairn.Why{ .not_started = .roles }, try p.quests.why(a, i, p.stage("q", "seen")));
+    try p.quests.bind(i.quest, &.{.{ .int = 5 }});
+    try waitsFor(try p.quests.why(a, i, p.stage("q", "seen")), &.{ .{ 0, "all", null }, .{ 1, "met", null }, .{ 1, "day >= n", .{ 0, 5 } } });
+    try expect.equal(cairn.Why{ .not_started = .first_stage }, try p.quests.why(a, i, p.stage("q", "over")));
+}
+
+test "what a query that fails keeps from being told is its named error, where it is written" {
+    const World = struct {
+        lost: bool = true,
+
+        fn count(w: *@This(), _: runtime.run.Context) runtime.run.QueryError!i64 {
+            return if (w.lost) error.QueryFailed else 0;
+        }
+    };
+    var world: World = .{};
+    var p: Played = undefined;
+    try p.initWith(
+        \\facts:
+        \\  met: bool   (game)
+        \\extern:
+        \\  count() -> int (reads stock)
+        \\== q (quest)
+        \\  [start host]
+        \\= over   when { met and count() > 2 }
+        \\  [outcome]
+    , .{}, &world, .{ .count = World.count });
+    defer p.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const i = try p.quests.start(p.quest("q").quest, &.{});
+    try expect.failure(error.QueryFailed, p.quests.why(arena.allocator(), i, p.stage("q", "over")));
+    try std.testing.expect(p.quests.metAt() != null);
+    // once the game answers it is told
+    world.lost = false;
+    try waitsFor(try p.quests.why(arena.allocator(), i, p.stage("q", "over")), &.{ .{ 0, "all", null }, .{ 1, "met", null }, .{ 1, "count() > 2", .{ 0, 2 } } });
+}
+
+test "why gives what is allocated back whenever memory runs out" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  a: bool   (game)
+        \\  n: int   (game)
+        \\== q (quest)
+        \\  [start host]
+        \\= over   when { a and (n >= 3 or n < -2) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = try p.quests.start(p.quest("q").quest, &.{});
+    try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn one(any: std.mem.Allocator, played: *Played, of: cairn.Instance) !void {
+            var arena: std.heap.ArenaAllocator = .init(any);
+            defer arena.deinit();
+            const why = try played.quests.why(arena.allocator(), of, played.stage("q", "over"));
+            try waitsFor(why, &.{ .{ 0, "all", null }, .{ 1, "a", null }, .{ 1, "any", null }, .{ 2, "n >= 3", .{ 0, 3 } }, .{ 2, "n < -2", .{ 0, -2 } } });
+        }
+    }.one, .{ &p, i });
+}
+
+test "a condition holds once what it waits for does: all of a group, and any one of another" {
+    try shakedown.check(gpa, {}, struct {
+        const names = [_][]const u8{ "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7" };
+
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var text: std.ArrayList(u8) = .empty;
+            try text.appendSlice(a, "facts:\n");
+            for (names) |n| try text.print(a, "  {s}: bool   (game)\n", .{n});
+            try text.appendSlice(a, "== q (quest)\n  [start host]\n= over   when { ");
+            var used: usize = 0;
+            try condition(case.source, a, &text, &used, 3);
+            try text.appendSlice(a, " }\n  [outcome]\n");
+            var p: Played = undefined;
+            try p.init(text.items, .{});
+            defer p.deinit();
+            errdefer std.debug.print("{s}\n", .{text.items});
+            for (names) |n| try p.set(n, .{ .boolean = shakedown.gen.boolean(case.source) });
+            const i = try p.quests.start(p.quest("q").quest, &.{});
+            const why = try p.quests.why(a, i, p.stage("q", "over"));
+            switch (why) {
+                .next_step => case.reached("holds"),
+                .waits => |needs| {
+                    case.reached("waits");
+                    var at: usize = 0;
+                    try satisfy(&p, case, needs, &at, true);
+                    try expect.equal(needs.len, at);
+                },
+                else => return error.TestUnexpectedResult,
+            }
+            _ = try p.quests.step();
+            try expect.equal(cairn.Status.done, p.quests.status(i));
+        }
+
+        // A condition over the facts not used yet, each once, so that one may be made to hold without the others.
+        fn condition(s: *shakedown.Source, a: std.mem.Allocator, text: *std.ArrayList(u8), used: *usize, depth: usize) anyerror!void {
+            const leaf = depth == 0 or used.* + 1 >= names.len or shakedown.gen.intRange(s, u8, 0, 3) == 0;
+            if (shakedown.gen.boolean(s)) try text.appendSlice(a, "not ");
+            if (leaf) {
+                try text.appendSlice(a, names[used.* % names.len]);
+                used.* += 1;
+                return;
+            }
+            try text.append(a, '(');
+            try condition(s, a, text, used, depth - 1);
+            try text.appendSlice(a, if (shakedown.gen.boolean(s)) " and " else " or ");
+            try condition(s, a, text, used, depth - 1);
+            try text.append(a, ')');
+        }
+
+        // Makes the need at `at`, and what it holds, be as it asks, where `made`; moves past it either way.
+        fn satisfy(p: *Played, case: *shakedown.Case, needs: []const cairn.why.Need, at: *usize, made: bool) anyerror!void {
+            const need = needs[at.*];
+            at.* += 1;
+            if (need.what == .term) {
+                const t = need.what.term;
+                const name = if (t.wanted) t.words else t.words["not ".len..];
+                if (made) try p.set(name, .{ .boolean = t.wanted });
+                return;
+            }
+            case.reached(@tagName(need.what));
+            var first = true;
+            while (at.* < needs.len and needs[at.*].depth > need.depth) {
+                try satisfy(p, case, needs, at, made and (first or need.what == .all));
+                first = false;
+            }
+        }
+    }.one, .{ .cases = 200, .seed = 0x3b7, .reach = &.{ "holds", "waits", "all", "any" } });
 }
 
 test "the story's dependency index finds the stages that read a fact" {

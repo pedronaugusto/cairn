@@ -305,6 +305,11 @@ A row that begins with `!` is the quest's **news**, told after the row that caus
 
 `OTTO: There's my friend.` is said on the way back to the stall, once the quest has ended.
 
+When a quest does not move on and you expected it to, ask with `:why errand`. It lists each stage still to be reached,
+and under each the parts of its condition that do not hold, with what a comparison's sides are now:
+`carrying hasnt needles (now needles)`. Parts that hold are left out. `all of:` stands over parts that must every one
+hold, and `any of:` over parts of which one is enough.
+
 ## How a quest ends
 
 A quest ends at the first outcome or failure it reaches. In this play the needles go into the mud:
@@ -535,12 +540,17 @@ OTTO: Needles, thread, buttons!
       :give_up errand
       :give_up cutpurse
       :give_up parcel which=N
+  :why QUEST                why each stage still to be reached is not (of a repeat quest, the instance `which`) (cairn)
+      :why errand
+      :why cutpurse
+      :why parcel which=N
   :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)
 ```
 
-`:start`, `:bind` and `:give_up` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the game's
-calls into it as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too: the game may start
-any quest, even one that would start itself. A command that does not fit the story is refused, and says why:
+`:start`, `:bind`, `:give_up` and `:why` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the
+game's calls into it as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too:
+the game may start any quest, even one that would start itself. A command that does not fit the story is refused, and
+says why:
 
 ```console
 $ riverrun play -i ':start parcel' fair.river

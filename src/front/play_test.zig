@@ -94,6 +94,11 @@ fn anyRow(s: *shakedown.Source) []const u8 {
         ":bind stranger who=tom",
         ":bind stranger who=spawn",
         ":bind delivery giver=hilde",
+        ":give_up delivery",
+        ":give_up bounty which=1",
+        ":give_up stranger",
+        ":why delivery",
+        ":why bounty which=1",
         ":set dead(wolf) = true",
         ":set met = true",
         ":wait 2",
@@ -145,17 +150,20 @@ test "any script of the game's calls into cairn, right and wrong, gives a transc
             if (std.mem.find(u8, written, "  ? name(") != null) case.reached("a query under its news");
             if (std.mem.find(u8, written, "! started bounty(2)") != null) case.reached("a repeat quest started twice");
             if (std.mem.find(u8, written, "! started delivery") != null) case.reached("a quest the game starts");
+            if (std.mem.find(u8, written, "! given up ") != null) case.reached("a quest given up");
+            if (std.mem.find(u8, written, "! why ") != null) case.reached("why a stage is not reached");
             if (ending == .refused) {
                 for ([_]struct { []const u8, []const u8 }{
                     .{ "there is no quest `nowhere`", "a quest that is not there" },
                     .{ "takes one of the kind `person`", "a role given a thing of another kind" },
                     .{ "has started already", "a quest started again" },
+                    .{ "nothing to give up", "a quest given up that is not under way" },
                     .{ "is missing", "a role missing" },
                     .{ "never none", "a role given none" },
                 }) |r| if (std.mem.find(u8, written, r[0]) != null) case.reached(r[1]);
             }
         }
-    }.one, .{ .cases = 400, .seed = 0xb0a4d, .reach = &.{ "played", "a query under its news", "a repeat quest started twice", "a quest the game starts", "a quest that is not there", "a role given a thing of another kind", "a quest started again", "a role missing", "a role given none" } });
+    }.one, .{ .cases = 800, .seed = 0xb0a4d, .reach = &.{ "a quest given up", "why a stage is not reached", "a quest given up that is not under way", "played", "a query under its news", "a repeat quest started twice", "a quest the game starts", "a quest that is not there", "a role given a thing of another kind", "a quest started again", "a role missing", "a role given none" } });
 }
 
 test "an error in a stage's effects is placed at the effect that met it, the Nth of the stage's" {
@@ -228,6 +236,36 @@ test "an error in a stage's effects is placed at the effect that met it, the Nth
             if (bad > 0) case.reached("not the first");
         }
     }.one, .{ .cases = 100, .seed = 0xe55, .reach = &.{"not the first"} });
+}
+
+test "a play says why each stage still to be reached is not, and gives a quest up" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var m, var out = try tools.Manuscript.build(gpa, &.{.{ .path = "board.river", .text = board }}, joined, .development);
+    defer m.deinit();
+    defer if (out) |*o| o.deinit(gpa);
+    const compiled = &(out orelse return error.TestStoryRefused);
+    var loaded: tools.walk.Loaded = undefined;
+    try loaded.init(gpa, compiled.graph, compiled.words);
+    defer loaded.deinit();
+    var p: tools.Play = undefined;
+    try p.init(gpa, &loaded, .{ .start = loaded.story.sectionNamed("board").?, .running = joined.running });
+    defer p.deinit();
+    const t: tools.transcript.Transcript = .{ .play = &p, .files = m.files, .where = &compiled.where };
+    var told: std.Io.Writer.Allocating = .init(arena.allocator());
+    const ending = try tools.script.run(gpa, &told.writer, &t, &p, &.{
+        .{ .text = ":start bounty target=wolf" },
+        .{ .text = ":wait 2" },
+        .{ .text = ":why bounty which=1" },
+        .{ .text = ":give_up bounty which=1" },
+        .{ .text = ":why bounty which=1" },
+    });
+    errdefer std.debug.print("{s}", .{told.written()});
+    try expect.equal(tools.script.Ending.refused, ending);
+    const said = "! why bounty(1).claimed\n  dead(target)\n! why bounty(1).expired\n  since(posted, day) > 3 (now 2)\n";
+    try std.testing.expect(std.mem.find(u8, told.written(), said) != null);
+    try std.testing.expect(std.mem.find(u8, told.written(), "! given up bounty(1)\n! inactive pin_target for bounty(1)\n") != null);
+    try std.testing.expect(std.mem.find(u8, told.written(), "`bounty(1)` is over: nothing of it is still to be reached") != null);
 }
 
 test "a stage a quest inherits from shared rules never starts it: a quest that starts itself starts by a stage of its own" {

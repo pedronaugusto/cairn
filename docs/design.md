@@ -219,10 +219,27 @@ start(quest, roles) → instance · giveUp(instance) → events · bind(quest, r
 step() → events: started · reached(stage, effects) · left(stage) · ended(stage, failed) · given_up · activated ·
          deactivated
 status · reached · current · role · started · activeSet · journal(instance, out) · lines · say · readers
+why(instance, stage) → reached · not_started · over · giving_up · next_step · waits(needs)
 ```
 
 Built, with the named errors `TwoEndings`, `NoFixedPoint`, `TooManyInstances`, `WrongRoles`, `AlreadyStarted`,
 `NotUnderWay`, `WrongCount`, `HostStarts` and `HostNotBound`.
+
+## Why a stage is not reached
+
+`why` answers it for one stage of one instance: it is reached; the quest has not started, and waits for the host, for
+its roles or for a first stage; it is over; only giving it up reaches the stage; the next step reaches it; or what its
+condition still waits for. That last is the condition with what holds taken out: each part that is not as it has to be,
+as the story writes it, under the `all` or the `any` it is of. A part that must not hold is written as what then does
+(`carrying hasnt money`), and a comparison comes with what its two sides hold, which is a journal's `7 of 10` with no
+second count kept.
+
+It is worked out from the compiled condition alone, by riverrun's evaluation, when it is asked: nothing is kept for it,
+a step costs what it did, and the answer is the one a step would get. The words are written from the compiled terms, so
+no text is added to a shipped story, and a condition with a name is said in the words it is made of, for its name is
+not in the compiled story. What it asks a query of the game it asks as a step does.
+
+Built (`src/cairn/why.zig`).
 
 ## Played without the game
 
@@ -250,6 +267,8 @@ which `:help` lists with each quest of the story and its roles:
   each role now holds (`thief = pip`), by the name the play knows each thing by (`Running.StandIn.name`).
 - `:give_up QUEST` is the game's `giveUp`, of a repeat quest the instance `which` (`:give_up bounty which=2`): the part
   it reaches, if it has one, is told as a stage, then `! given up QUEST`. Refused where it is not under way.
+- `:why QUEST` is `why` of each stage still to be reached: `! why bounty(1).expired`, and under it a row for each thing
+  waited for, `since(posted, day) > 3 (now 2)`. It changes nothing.
 
 ```
 > :start bounty target=wolf
