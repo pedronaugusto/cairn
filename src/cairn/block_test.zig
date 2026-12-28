@@ -67,6 +67,10 @@ fn plan(s: *shakedown.Source, a: std.mem.Allocator) !block.Plan {
                 x.a = ref.stage;
                 x.b = ref.stage;
             },
+            .reached => |*x| {
+                x.quest = ref.quest;
+                x.stage = ref.stage;
+            },
         }
     }
     p.calls = calls;

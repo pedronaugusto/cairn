@@ -127,6 +127,8 @@ const Emitter = struct {
                 for (q.calls) |x| if (x.what == .since and x.a == at.stage and e.fact(x.fact.?) == args[1]) {
                     o.* = .{ .since = .{ .quest = at.quest, .stage = at.stage, .fact = @intCast(args[1]), .record = e.fact(x.record) } }; // safe: a fact id is a u16
                 };
+            } else if (std.mem.eql(u8, str(b, call.name), "reached")) {
+                o.* = .{ .reached = .{ .quest = at.quest, .stage = at.stage } };
             } else {
                 const other = e.parts.get(args[1]) orelse continue;
                 for (q.calls) |x| if (x.what == .before and x.a == at.stage and x.b == other.stage) {
@@ -206,6 +208,7 @@ const Index = struct {
                         x.add(x.quests[s.quest].stages[s.b].fact);
                         x.add(s.latch);
                     },
+                    .reached => |s| x.add(x.quests[s.quest].stages[s.stage].fact),
                 },
                 else => {},
             }

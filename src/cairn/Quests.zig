@@ -763,6 +763,7 @@ fn repairRecords(q: *Quests, i: Instance) Error!void {
             if (stages[x.b].live or q.reached(i, .fromRaw(x.b)) or !q.reached(i, .fromRaw(x.a))) continue;
             if (!q.readFact(x.latch, i.key).boolean) try q.writeFact(x.latch, i.key, .{ .boolean = true });
         },
+        .reached => {}, // it keeps no record, and is not among them
     };
 }
 
@@ -782,6 +783,7 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
             return .{ .int = readIn(a.story, a.store, x.fact, cx.this).int -| block.countsFrom(record) };
         },
         .before => |x| return .{ .boolean = readIn(a.story, a.store, x.latch, cx.this).boolean },
+        .reached => |x| return .{ .int = @intFromBool(readIn(a.story, a.store, plan_.quests[x.quest].stages[x.stage].fact, cx.this).boolean) },
     }
 }
 

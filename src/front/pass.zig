@@ -8,6 +8,7 @@ const read_ = @import("read.zig");
 const analysis = @import("analysis.zig");
 const model = @import("model.zig");
 const written = @import("written.zig");
+const reads_ = @import("reads.zig");
 
 const check_ = riverrun.check;
 const compile_ = riverrun.compile;
@@ -172,15 +173,14 @@ fn settles(c: *check_.Checker, a: std.mem.Allocator, story: *const check_.Checke
     @memset(back, .empty);
     for (all.items, reads, 0..) |st, *out, i| {
         var list: std.ArrayList(u32) = .empty;
-        var atoms: analysis.Atoms = .{};
-        if (st.node.when) |*w| if (analysis.formula(a, story, &atoms, w)) |_| {} else |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.TooMany => {},
-        };
-        for (atoms.list.items) |x| if (x == .flag) if (by_fact.get(x.flag)) |k| {
+        const read = if (st.node.when) |*w| try reads_.of(a, story, w) else &.{};
+        for (read) |x| {
+            // what `since` and `before` count from is kept once it is reached: it settles
+            if (x.what != .fact or x.through == .since or x.through == .before) continue;
+            const k = by_fact.get(x.what.fact) orelse continue;
             try list.append(a, k);
             try back[k].append(a, @intCast(i)); // safe: stages are fewer than a u32
-        };
+        }
         out.* = list.items;
     }
     const order = try finished(a, reads);

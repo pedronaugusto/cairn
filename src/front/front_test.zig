@@ -1821,6 +1821,147 @@ test "a quest was given its roles when `bind` gave them, whatever their values" 
     try expect.equal(cairn.Status.idle, p.quests.status(later));
 }
 
+test "a stage waits for any two of three others, whichever they are" {
+    const text =
+        \\facts:
+        \\  a: bool   (game)
+        \\  b: bool   (game)
+        \\  c: bool   (game)
+        \\== q (quest)
+        \\= first    when { a }
+        \\  [objective]
+        \\= second   when { b }
+        \\  [objective]
+        \\= third    when { c }
+        \\  [objective]
+        \\= two      when { reached(first) + reached(second) + reached(third) >= 2 }
+        \\  [outcome]
+        \\  You found {reached(first) + reached(second) + reached(third)}.
+    ;
+    const facts_of = [_][]const u8{ "a", "b", "c" };
+    for ([_][2]usize{ .{ 0, 1 }, .{ 0, 2 }, .{ 1, 2 }, .{ 2, 0 } }) |pair| {
+        var p: Played = undefined;
+        try p.init(text, .{});
+        defer p.deinit();
+        const i = p.quest("q");
+        try p.set(facts_of[pair[0]], .{ .boolean = true });
+        _ = try p.quests.step();
+        try expect.equal(cairn.Status.active, p.quests.status(i));
+        try std.testing.expect(!p.quests.reached(i, p.stage("q", "two")));
+        try p.set(facts_of[pair[1]], .{ .boolean = true });
+        _ = try p.quests.step();
+        try expect.equal(cairn.Status.done, p.quests.status(i));
+        const words: runtime.story.Strings = try .init(p.built.compiled.?.words, .{});
+        const two = p.stage("q", "two");
+        var texts: [1]runtime.story.TextId = undefined;
+        try std.testing.expectEqualStrings("You found 2.", (try p.quests.say(&words, i, two, p.quests.lines(i.quest, two, &texts)[0], .{})).words);
+    }
+}
+
+test "each instance of a repeat quest counts its own stages" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  trading: bool   (game)
+        \\== job (quest)
+        \\  [repeat]
+        \\facts:
+        \\  swept: bool   (game)
+        \\  fed: bool   (game)
+        \\= sweep   when { swept }
+        \\  [objective]
+        \\= feed    when { fed }
+        \\  [objective]
+        \\= paid    when { trading and 1 < reached(sweep) + reached(feed) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const quest = p.quest("job").quest;
+    const first = try p.quests.start(quest, &.{});
+    const second = try p.quests.start(quest, &.{});
+    try p.set("trading", .{ .boolean = true });
+    try p.memory.setKey(p.fact("job.swept"), first.key, .{ .boolean = true });
+    try p.memory.setKey(p.fact("job.fed"), second.key, .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.active, p.quests.status(first));
+    try expect.equal(cairn.Status.active, p.quests.status(second));
+    try p.memory.setKey(p.fact("job.fed"), first.key, .{ .boolean = true });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.done, p.quests.status(first));
+    try expect.equal(cairn.Status.active, p.quests.status(second));
+}
+
+test "how many stages are reached is decided as each of them is" {
+    const three =
+        \\facts:
+        \\  a: bool
+        \\  b: bool
+        \\  c: bool   (game)
+        \\const:
+        \\  need = 2
+        \\== s
+        \\* A.
+        \\  [a = true]
+        \\  -> end
+        \\* B.
+        \\  [b = true]
+        \\  -> end
+        \\== q (quest)
+        \\= first    when { a and not b }
+        \\  [objective]
+        \\= second   when { b and not a }
+        \\  [objective]
+        \\
+    ;
+    // `first` is reached before `b` holds and stays reached, but `second` can then never be
+    var both = try build(three ++
+        \\= over    when { reached(first) + reached(second) >= need }
+        \\  [outcome]
+    );
+    defer both.deinit();
+    try both.has(.warning, 19, 3, "`over` can never be reached: nothing the story does makes its condition hold");
+    // one of the two, and none of them: the two never hold together, whichever way round the number stands
+    for ([_][2][]const u8{
+        .{ "reached(first) + reached(second) >= 1", "reached(first) + reached(second) = 0 and c" },
+        .{ "1 <= reached(first) + reached(second)", "1 > reached(first) + reached(second) and c" },
+        .{ "reached(first) + reached(second) > 0", "reached(first) + reached(second) < 1 and c" },
+        .{ "0 < reached(first) + reached(second)", "0 >= reached(first) + reached(second) and c" },
+        .{ "reached(first) + reached(second) + 1 != 1", "reached(first) + reached(second) - 1 <= -1 and c" },
+    }) |ends| {
+        const text = try gpa.print("{s}= some   when {{ {s} }}\n  [outcome]\n= none   when {{ {s} }}\n  [fails]\n", .{ three, ends[0], ends[1] });
+        defer gpa.free(text);
+        var b = try build(text);
+        defer b.deinit();
+        try expect.equal(@as(usize, 0), b.diags.list.items.len);
+    }
+    // and two that do hold together are found
+    var clash = try build(three ++
+        \\= some   when { reached(first) + reached(second) >= 1 }
+        \\  [outcome]
+        \\= few    when { reached(first) + reached(second) < 2 and c }
+        \\  [fails]
+    );
+    defer clash.deinit();
+    try clash.has(.err, 21, 3, "`some` and `few` can hold at once, and a quest ends once: make their conditions exclusive");
+}
+
+test "a live stage that comes back to itself through how many are reached is refused" {
+    var b = try build(
+        \\facts:
+        \\  met: bool   (game)
+        \\  n: int   (game)
+        \\== q (quest)
+        \\= lit    when { met and not back }
+        \\  [objective] [live]
+        \\= back   when { reached(lit) + n >= 1 }
+        \\  [stage]
+        \\= over   when { n > 9 }
+        \\  [outcome]
+    );
+    defer b.deinit();
+    try b.only(.err, 5, 3, "`lit` is live and its condition comes back to it through other stages': they could keep changing each other for ever");
+}
+
 const put_down =
     \\facts (life):
     \\  met: bool   (game)

@@ -20,6 +20,7 @@ test {
     _ = @import("front/written.zig");
     _ = @import("front/declare.zig");
     _ = @import("front/judge.zig");
+    _ = @import("front/reads.zig");
     _ = @import("front/analysis.zig");
     _ = @import("front/model.zig");
     _ = @import("front/emit.zig");

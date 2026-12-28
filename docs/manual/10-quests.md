@@ -563,7 +563,11 @@ riverrun: error: the input `:start parcel`: :start parcel takes to=PERSON: `to` 
 `late` is reached when `since(given, hour) > 2`. `since(stage, fact)` is how far an int fact has moved since the
 stage was reached, and 0 before it is. Over the fair's clock, `hour`, it is how long since the parcel was given:
 two hours, and the parcel fails. `before(a, b)` holds once stage `a` was reached while `b` was not, for "you told
-her before he found out". Both count from the quest's own stages.
+her before he found out".
+
+`reached(stage)` is 1 once the stage is reached, and 0 until then. Add several up to ask for some of them, whichever
+they are: `reached(asked_otto) + reached(asked_ada) + reached(saw_the_mud) >= 2` holds once any two of the three are
+reached. All three ask of the quest's own stages.
 
 ## Rules every quest shares
 
@@ -647,7 +651,7 @@ The checker holds the rest of a quest too: one kind to every stage, and a condit
 objective; an ending never `live`; `after` going one way, never round; live stages that could keep changing each
 other for ever; a quest's facts in the scope its stages are kept in; and a query a stage asks declaring what it
 reads, `(reads …)`, so the quest wakes when its answer may change. A stage nothing the story does can reach is a
-warning. What an int, a query or a builtin decides, the checker cannot follow, and says nothing of: `away` and
+warning. What an int, a query, `since` or `before` decides, the checker cannot follow, and says nothing of: `away` and
 `late`, which wait on the clock, are the game's to bring about.
 
 ## For the programmer who wires the game
@@ -661,8 +665,8 @@ the game's things:
 .{ .kind = "activation", .ids = &.{ "mill_marked", "watch_out", "parcel_marked" } },
 ```
 
-Its `packages` lists `cairn.package`, which brings the `quest` and `quest rules` kinds, their tags, `since` and
-`before`, cairn's checks and the block it compiles into the story.
+Its `packages` lists `cairn.package`, which brings the `quest` and `quest rules` kinds, their tags, `since`,
+`before` and `reached`, cairn's checks and the block it compiles into the story.
 
 How the game starts a quest, steps it and reads its journal is in the [guide](../guide.md); why it is so is in
 [cairn's design](../design.md). In cairn's folder `bay manual` builds the `riverrun` program with this vocabulary

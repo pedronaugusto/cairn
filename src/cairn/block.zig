@@ -151,6 +151,8 @@ pub const Call = union(enum) {
     since: struct { quest: u32, stage: u8, fact: u16, record: u16 },
     /// `before(a, b)`: whether `a` was reached while `b` was not, which `latch` keeps.
     before: struct { quest: u32, a: u8, b: u8, latch: u16 },
+    /// `reached(stage)`: 1 once the stage is reached, 0 until then.
+    reached: struct { quest: u32, stage: u8 },
 };
 
 /// A compressed sparse index: the stages that read fact `f` are `stages[starts[f]..starts[f + 1]]`.
@@ -255,6 +257,11 @@ const Writer = struct {
                 try w.int(u8, b.a);
                 try w.int(u8, b.b);
                 try w.int(u16, b.latch);
+            },
+            .reached => |x| {
+                try w.int(u8, 3);
+                try w.int(u32, x.quest);
+                try w.int(u8, x.stage);
             },
         }
     }
@@ -374,12 +381,14 @@ const Reader = struct {
             0 => .none,
             1 => .{ .since = .{ .quest = try r.int(u32), .stage = try r.int(u8), .fact = try r.int(u16), .record = try r.int(u16) } },
             2 => .{ .before = .{ .quest = try r.int(u32), .a = try r.int(u8), .b = try r.int(u8), .latch = try r.int(u16) } },
+            3 => .{ .reached = .{ .quest = try r.int(u32), .stage = try r.int(u8) } },
             else => return error.Malformed,
         };
         switch (c) {
             .none => {},
             .since => |s| if (s.quest >= quests.len or s.stage >= quests[s.quest].stages.len) return error.Malformed,
             .before => |b| if (b.quest >= quests.len or b.a >= quests[b.quest].stages.len or b.b >= quests[b.quest].stages.len) return error.Malformed,
+            .reached => |x| if (x.quest >= quests.len or x.stage >= quests[x.quest].stages.len) return error.Malformed,
         }
         return c;
     }
@@ -407,7 +416,7 @@ test "a plan reads back as it was written" {
     };
     const plan: Plan = .{
         .quests = &.{.{ .section = 3, .repeat = true, .starts_itself = false, .status = 13, .current = 14, .count = 15, .roles = &.{9}, .stages = &stages, .fresh = &.{ 10, 11 } }},
-        .calls = &.{ .none, .{ .since = .{ .quest = 0, .stage = 0, .fact = 2, .record = 16 } }, .{ .before = .{ .quest = 0, .a = 1, .b = 2, .latch = 17 } } },
+        .calls = &.{ .none, .{ .since = .{ .quest = 0, .stage = 0, .fact = 2, .record = 16 } }, .{ .before = .{ .quest = 0, .a = 1, .b = 2, .latch = 17 } }, .{ .reached = .{ .quest = 0, .stage = 2 } } },
         .readers = .{ .starts = &.{ 0, 0, 1, 2 }, .stages = &.{ .{ .quest = 0, .stage = 1 }, .{ .quest = 0, .stage = 2 } } },
     };
     const bytes = try write(std.testing.allocator, plan);
@@ -424,6 +433,7 @@ test "a plan reads back as it was written" {
     try expect.equalSlices(u32, &.{ 2, 7 }, q.stages[1].active);
     try expect.equal(@as(u8, 0), q.stages[1].roles[0].role);
     try expect.equal(@as(u16, 17), back.calls[2].before.latch);
+    try expect.equal(@as(u8, 2), back.calls[3].reached.stage);
     try expect.equal(@as(usize, 1), back.readers.of(2).len);
     try expect.equal(@as(u8, 2), back.readers.of(2)[0].stage);
     try expect.equal(@as(usize, 0), back.readers.of(9).len);

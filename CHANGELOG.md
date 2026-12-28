@@ -10,8 +10,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `(try quests.say(…)).words`.
 - `Quests.Status` and `block.Kind` have a member `given_up`, and `Quests.Event.What` one of the same name: a `switch`
   over a status, a stage's kind or an event answers it. `Quests.Error` has `NotUnderWay`.
-- The block is version 3, `block.Quest` with `fresh`, and `@status` lists `given_up` before `bound`: stories are
-  compiled again. Saves are read as they were.
+- `reached` in a quest is cairn's builtin: a query of that name the story declares is not asked there.
+- The block is version 3, `block.Call` with `reached`, `block.Quest` with `fresh`, and `@status` lists `given_up` before
+  `bound`: stories are compiled again. Saves are read as they were.
 - cairn is written for the riverrun after 0.2.3: a tree with rows the reader refused, marks among words, and conditions
   with names.
 
@@ -20,6 +21,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Quests.giveUp`: a quest under way is given up at the game's word, at once, and says what it did as a step does. What
   that takes back is the quest's to say, in a part tagged `[given_up]` with no condition. `Quests.start` takes one that
   runs once again: its own facts start anew, the story's stay. In a play, `:give_up QUEST`.
+- `reached(stage)`: 1 once a stage of the quest is reached, 0 until then, so any two of three are
+  `reached(a) + reached(b) + reached(c) >= 2`, in a condition, a journal line or an effect. The checks decide it.
 - `Quests.Said` (`cairn.Said`): a journal line's marks, `The [wave]river[/wave] moved.`, each by its key, its values
   and the bytes of the words it is on.
 - A quest's checks see through a condition with a name: two endings one keeps apart, and a quest stuck by one, are

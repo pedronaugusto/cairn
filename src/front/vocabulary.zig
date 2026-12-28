@@ -16,8 +16,8 @@
 //!       [outcome] [after the_letter]
 //!
 //! A stage's name is true once it is reached, so stages compose without
-//! flags of their own, and `since` and `before` count from them and order
-//! them. cairn's judges hold `after`, `follows` and the activation keys to
+//! flags of their own; `since` counts from one, `before` orders two and
+//! `reached` counts any number of them. cairn's judges hold `after`, `follows` and the activation keys to
 //! the story, so a typo fails with its file and line.
 
 const riverrun = @import("riverrun-compiler");
@@ -62,10 +62,12 @@ const quest_schema: Schema = .{
 const rules_schema: Schema = .{ .keys = &stage_keys };
 
 /// `since(stage, fact)`: how far an int fact has moved since the stage was reached, 0 before; over a `(clock)`
-/// it waits in the clock's heap. `before(a, b)`: `a` was reached while `b` was not.
+/// it waits in the clock's heap. `before(a, b)`: `a` was reached while `b` was not. `reached(stage)`: 1 once it is
+/// reached and 0 until then, so stages are counted: `reached(a) + reached(b) + reached(c) >= 2`.
 const builtins = [_]riverrun.check.Builtin{
     .{ .name = "since", .params = &.{ .part, .int_fact }, .returns = .int, .moves = 1 },
     .{ .name = "before", .params = &.{ .part, .part }, .returns = .boolean },
+    .{ .name = "reached", .params = &.{.part}, .returns = .int },
 };
 
 /// The kind a quest is, which declares the facts it keeps and is kept per instance where it repeats.

@@ -75,14 +75,20 @@ facts (player):
   `Builtin.moves`).
 - **Order:** `before(a, b)` holds once stage `a` was reached while `b` was not; reached in the same step, neither
   came first. cairn latches it when `a` is reached, so "you told her before he found out" needs no arithmetic.
+- **Any of the stages:** `reached(stage)` is 1 once a stage is reached and 0 until then, so a quest that asks for any
+  two of three counts them, `when { reached(first) + reached(second) + reached(third) >= 2 }`, and a line says how many
+  (`{reached(first) + reached(second)} so far`). The sum is riverrun's, so "at least", "exactly" and "fewer than" are
+  its comparisons and nothing new is learned; a live stage counts while it holds. The checker decides it as it decides
+  the stages' names. riverrun's builtins take a set number of arguments, or it would be `reached(first, second,
+  third)`.
 - **Shared rules.** A `(quest rules)` section's stages are inherited by every quest of its module (or of any, from
   the root) that has every role the stage reads, in its condition, its lines or its effects, of the same kind:
   `= abandoned when { dead(giver) }`, `[fails]` under it, written once for every quest with a `giver`. Its roles are
   its own `(role)` facts, read as each quest's.
   A stage that reads no role is inherited by the quests that follow the section by tag, `[follows everyone]`. A
   quest that writes a stage of the same name says otherwise, and keeps its own. Shared stages read roles and the story's
-  facts; `since` and `before` count from a quest's own. *Protects:* a thousand quests that do not each restate what
-  the world means.
+  facts; `since`, `before` and `reached` count from a quest's own. *Protects:* a thousand quests that do not each
+  restate what the world means.
 - **Reached is kept.** Once reached, a stage stays reached (its fact latches), unless it is tagged `live`: then it
   follows its condition, for "carry the lamp" kinds of objective that can be undone.
 - **Outcomes end the quest; `fails` ends it failed.** A quest may have many outcomes, each a different ending. A
@@ -291,7 +297,7 @@ cairn has no language of its own. Quests are written in `.river` beside the dial
 reader, checker, ids, modules, translation and tools serve both, and a writer learns one thing. cairn adds
 vocabulary, not grammar: the `quest` and `quest rules` kinds, their tag schema (`stage`, `objective`, `outcome`,
 `fails`, `given_up`, `live`, `optional`, `after`, `active`, `keeps`; on a quest `title`, `scope`, `repeat`, `start` and
-`follows`) and the builtins `since` and `before`, registered with riverrun's compiler as one package,
+`follows`) and the builtins `since`, `before` and `reached`, registered with riverrun's compiler as one package,
 `cairn.package`. What a quest needed that no package should own became riverrun's: a section's own facts and its
 `(role)`s, a section kept per thing, and a condition watched for one thing with its roles.
 
@@ -308,14 +314,16 @@ cairn's pass runs inside riverrun's check, with riverrun's diagnostics:
   is watched;
 - `after` naming the quest's stages, and acyclic;
 - **dependencies that go round through a live stage** refused: stages that read each other round with a live one
-  among them could keep changing each other for ever, while latching ones settle, so only the first are refused
+  among them, by name or counted by `reached`, could keep changing each other for ever, while latching ones settle, so
+  only the first are refused
   (the design first asked all dependencies between quests to be acyclic, which refuses quests that inform each
   other and settle);
 - **reachability:** a stage nothing the story does can make reachable is warned of;
 - **stuck quests:** a state the story can reach from which no outcome or failure can ever be is reported with the
-  way there (`once fate is dead`). Conditions are formulas over booleans, a `one of` holding a value and a set
-  holding an item, each moving only as the story's effects can move it (the game's any way); ints, queries and
-  builtins are free atoms, so what depends on them is unknown and never reported; past 64 atoms, 64 values a
+  way there (`once fate is dead`). Conditions are formulas over booleans, a `one of` holding a value, a set
+  holding an item and how many stages are reached, each moving only as the story's effects can move it (the game's any
+  way); other ints, queries, `since` and `before` are free atoms, so what depends on them is unknown and never
+  reported; past 64 atoms, 64 values a
   condition holds at once, or 32,768 states a quest is left unknown. Giving up is the game's to do, and no ending: a
   quest the player can only give up is stuck. What one taken again can come to is not decided, for the story's facts
   are then wherever the first time left them; another quest's stages are read as able to go again, but its endings.

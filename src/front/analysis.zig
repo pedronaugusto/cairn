@@ -1,6 +1,7 @@
 //! What only a quest's conditions as a whole show, decided where it can be.
 //! A condition is a formula over atoms: a bool fact, a `one of` holding a
-//! value, a set holding an item, the quest's own stages. Each atom moves only
+//! value, a set holding an item, the quest's own stages, and how many of them
+//! (`reached(a) + reached(b) >= 1`). Each atom moves only
 //! as the story's effects can move it (the game's facts and another quest's
 //! stages any way they may), and anything else a condition reads (a number,
 //! a query, a builtin) is an atom free to be either, so what depends on it is
@@ -20,6 +21,7 @@
 const std = @import("std");
 const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
+const reads_ = @import("reads.zig");
 
 const check = riverrun.check;
 const sym = check.symbols;
@@ -54,7 +56,16 @@ pub const Atom = union(enum) {
 };
 
 /// A condition in postfix over atoms.
-pub const Op = union(enum) { atom: u8, not, both, either, yes, no };
+pub const Op = union(enum) {
+    atom: u8,
+    not,
+    both,
+    either,
+    yes,
+    no,
+    /// Whether at least `n` of the last `of` hold.
+    at_least: struct { of: u8, n: u8 },
+};
 
 pub const Formula = []const Op;
 
@@ -101,6 +112,7 @@ fn depth(f: Formula) usize {
         },
         .not => {},
         .both, .either => n -= 1,
+        .at_least => |x| n -= x.of - 1,
     };
     return most;
 }
@@ -122,12 +134,13 @@ fn into(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, 
                 try out.append(arena, .{ .atom = i });
                 if (b.op == .ne or b.op == .hasnt) try out.append(arena, .not);
                 return;
-            },
-            else => {},
+            } else if (try counted(arena, checked, atoms, b.op, b.lhs, b.rhs, out)) return,
+            .lt, .le, .gt, .ge => if (try counted(arena, checked, atoms, b.op, b.lhs, b.rhs, out)) return,
+            .add, .sub => {},
         },
         .name => {
             // a condition by its name asks what it is made of
-            if (named(checked, e)) |when| return into(arena, checked, atoms, when, out);
+            if (reads_.named(checked, e)) |when| return into(arena, checked, atoms, when, out);
             if (factOf(checked, e)) |f| if (checked.facts[f.raw()].type == .boolean) {
                 return out.append(arena, .{ .atom = try atoms.index(arena, .{ .flag = f }) });
             };
@@ -139,21 +152,94 @@ fn into(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, 
     try out.append(arena, .{ .atom = try atoms.index(arena, .{ .free = e }) });
 }
 
-/// What the condition `e` names is made of, where it names one. riverrun refuses a condition that comes back to itself,
-/// and one made of others too deep.
-pub fn named(checked: *const check.Checked, e: *const ast.Expr) ?*const ast.Expr {
-    const t = checked.exprs.get(e) orelse return null;
-    const ref = t.ref orelse return null;
-    return if (ref == .condition) checked.conditions[ref.condition.raw()].when else null;
+// How many stages are reached, compared with a number: `reached(a) + reached(b) >= 1` and its mirror, as the stages'
+// atoms and whether that many of them hold. False, with nothing written, for any other comparison.
+fn counted(arena: std.mem.Allocator, checked: *const check.Checked, atoms: *Atoms, op: ast.Expr.Op, lhs: *const ast.Expr, rhs: *const ast.Expr, out: *std.ArrayList(Op)) error{ OutOfMemory, TooMany }!bool {
+    var left: Sum = .{};
+    var right: Sum = .{};
+    if (!try left.add(arena, checked, lhs) or !try right.add(arena, checked, rhs)) return false;
+    // the number stands on one side, and the stages on the other
+    if ((left.stages.items.len == 0) == (right.stages.items.len == 0)) return false;
+    const mirrored = left.stages.items.len == 0;
+    const sum, const number = if (mirrored) .{ right, left } else .{ left, right };
+    const n = @as(i128, number.amount) - sum.amount;
+    const flags = try arena.alloc(u8, sum.stages.items.len);
+    for (flags, sum.stages.items) |*at, f| at.* = try atoms.index(arena, .{ .flag = f });
+    switch (op) {
+        .eq, .ne => {
+            try atLeast(arena, out, flags, n);
+            try atLeast(arena, out, flags, n + 1);
+            try out.appendSlice(arena, &.{ .not, .both });
+            if (op == .ne) try out.append(arena, .not);
+        },
+        // of a mirrored one, `2 <= sum` is `sum >= 2`
+        .ge, .lt => {
+            try atLeast(arena, out, flags, if (mirrored) n + 1 else n);
+            if ((op == .lt) != mirrored) try out.append(arena, .not);
+        },
+        .gt, .le => {
+            try atLeast(arena, out, flags, if (mirrored) n else n + 1);
+            if ((op == .le) != mirrored) try out.append(arena, .not);
+        },
+        .has, .hasnt, .@"and", .@"or", .add, .sub => return false,
+    }
+    return true;
 }
+
+fn atLeast(arena: std.mem.Allocator, out: *std.ArrayList(Op), flags: []const u8, n: i128) error{ OutOfMemory, TooMany }!void {
+    if (n <= 0) return out.append(arena, .yes);
+    if (n > flags.len) return out.append(arena, .no);
+    if (flags.len > max_depth) return error.TooMany;
+    for (flags) |i| try out.append(arena, .{ .atom = i });
+    try out.append(arena, .{ .at_least = .{ .of = @intCast(flags.len), .n = @intCast(n) } }); // safe: at most max_depth
+}
+
+// Stages counted by `reached`, and numbers, added up.
+const Sum = struct {
+    stages: std.ArrayList(sym.FactId) = .empty,
+    amount: i64 = 0,
+
+    // Whether `e` is made of nothing else, and what it comes to is an int.
+    fn add(s: *Sum, arena: std.mem.Allocator, checked: *const check.Checked, e: *const ast.Expr) error{OutOfMemory}!bool {
+        if (number(checked, e)) |n| {
+            s.amount = std.math.add(i64, s.amount, n) catch return false;
+            return true;
+        }
+        if (e.kind == .binary) switch (e.kind.binary.op) {
+            .add => return try s.add(arena, checked, e.kind.binary.lhs) and try s.add(arena, checked, e.kind.binary.rhs),
+            .sub => {
+                const n = number(checked, e.kind.binary.rhs) orelse return false;
+                if (!try s.add(arena, checked, e.kind.binary.lhs)) return false;
+                s.amount = std.math.sub(i64, s.amount, n) catch return false;
+                return true;
+            },
+            else => return false,
+        };
+        const b = reads_.builtinOf(checked, e) orelse return false;
+        if (!std.mem.eql(u8, b.name, "reached") or b.args.len != 1 or b.args[0] != .part) return false;
+        const f = try reads_.partFact(arena, checked, b.args[0].part) orelse return false;
+        try s.stages.append(arena, f);
+        return true;
+    }
+
+    // An int written out, or a constant's.
+    fn number(checked: *const check.Checked, e: *const ast.Expr) ?i64 {
+        if (e.kind == .int) return e.kind.int;
+        const k = constantOf(checked, e) orelse return null;
+        return if (k == .int) k.int else null;
+    }
+};
 
 // A bool constant, where `e` names one.
 fn constant(checked: *const check.Checked, e: *const ast.Expr) ?bool {
+    const k = constantOf(checked, e) orelse return null;
+    return if (k == .boolean) k.boolean else null;
+}
+
+fn constantOf(checked: *const check.Checked, e: *const ast.Expr) ?sym.Constant {
     const t = checked.exprs.get(e) orelse return null;
     const ref = t.ref orelse return null;
-    if (ref != .constant) return null;
-    const k = checked.consts[ref.constant.raw()].value;
-    return if (k == .boolean) k.boolean else null;
+    return if (ref == .constant) checked.consts[ref.constant.raw()].value else null;
 }
 
 // The fact `e` reads as it is: a plain fact, a section's own, or a role.
@@ -207,6 +293,12 @@ pub fn holds(f: Formula, bits: u64) bool {
         .both, .either => {
             n -= 1;
             stack[n - 1] = if (op == .both) stack[n - 1] and stack[n] else stack[n - 1] or stack[n];
+        },
+        .at_least => |x| {
+            n -= x.of;
+            const held = std.mem.countScalar(bool, stack[n..][0..x.of], true);
+            stack[n] = held >= x.n;
+            n += 1;
         },
     };
     return n == 1 and stack[0];
@@ -385,6 +477,12 @@ test "a formula over a quest's atoms holds as its condition would" {
     const g: Formula = &.{ .{ .atom = 1 }, .{ .atom = 0 }, .both };
     try std.testing.expect(together(&atoms, f, g) == .no);
     try std.testing.expect(together(&atoms, f, &.{.{ .atom = 0 }}) == .yes);
+    // two of three, the first counted twice
+    const most: Formula = &.{ .{ .atom = 0 }, .{ .atom = 1 }, .{ .atom = 2 }, .{ .at_least = .{ .of = 3, .n = 2 } } };
+    for ([_]u64{ 0b000, 0b001, 0b010, 0b100 }) |bits| try std.testing.expect(!holds(most, bits));
+    for ([_]u64{ 0b011, 0b101, 0b110, 0b111 }) |bits| try std.testing.expect(holds(most, bits));
+    try expect.equal(@as(usize, 3), depth(most));
+    try std.testing.expect(holds(&.{ .{ .atom = 0 }, .{ .atom = 0 }, .{ .at_least = .{ .of = 2, .n = 2 } } }, 0b001));
 }
 
 test "a `one of` holds one of its values, and never none of them" {

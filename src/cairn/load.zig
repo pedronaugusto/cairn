@@ -50,7 +50,7 @@ pub fn load(arena: std.mem.Allocator, s: *const story.Story) Error!Loaded {
     const calls = try arena.alloc(std.ArrayList(u32), plan.quests.len);
     @memset(calls, .empty);
     for (plan.calls, 0..) |c, i| switch (c) {
-        .none => {},
+        .none, .reached => {}, // they keep no record
         inline .since, .before => |x| try calls[x.quest].append(arena, @intCast(i)), // safe: below max_calls
     };
     const by_quest = try arena.alloc([]const u32, plan.quests.len);
@@ -152,6 +152,7 @@ fn call(s: *const story.Story, plan: block.Plan, c: block.Call) Error!void {
             _ = try fact(s, x.record, .int, per);
         },
         .before => |x| _ = try fact(s, x.latch, .boolean, plan.quests[x.quest].repeat),
+        .reached => {}, // it reads the stage's own fact, which its quest is held to
     }
 }
 
@@ -167,7 +168,7 @@ fn readsMoment(s: *const story.Story, st: block.Stage) bool {
 }
 
 // What a stage's condition's builtins read, each once: since's stage, record and fact (a clock waits in its heap
-// instead), before's latch. A stage's builtins are of its own quest's stages.
+// instead), before's latch, the stage reached asks after. A stage's builtins are of its own quest's stages.
 fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, of: u32, st: block.Stage) Error![]const Also {
     const q = plan.quests[of];
     var out: std.ArrayList(Also) = .empty;
@@ -186,6 +187,10 @@ fn alsoOf(arena: std.mem.Allocator, s: *const story.Story, plan: block.Plan, of:
             .before => |x| {
                 if (x.quest != of) return error.NotThisStory;
                 try add(arena, &out, .{ .fact = .fromRaw(x.latch), .own = q.repeat });
+            },
+            .reached => |x| {
+                if (x.quest != of) return error.NotThisStory;
+                try add(arena, &out, .{ .fact = .fromRaw(q.stages[x.stage].fact), .own = q.repeat });
             },
         }
     }
