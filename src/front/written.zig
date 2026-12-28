@@ -62,7 +62,7 @@ pub fn only(t: *const ast.Tag) []const u8 {
 }
 
 /// The kinds a part may be, by the mark it carries.
-pub const kinds = [_]Kind{ .stage, .objective, .outcome, .fails };
+pub const kinds = [_]Kind{ .stage, .objective, .outcome, .fails, .given_up };
 
 /// What kind of stage a part is, by its mark; null where it carries none, or more than one.
 pub fn kindOf(p: *const ast.Subsection) ?Kind {
@@ -300,7 +300,7 @@ pub const current = "@current";
 pub const count = "@count";
 /// The values of a quest's status, in `Quests.Status`'s order: `idle` until it starts, or `bound`, the last, once a
 /// quest that starts itself was given its roles.
-pub const statuses = [_][]const u8{ "idle", "active", "done", "failed", "bound" };
+pub const statuses = [_][]const u8{ "idle", "active", "done", "failed", "given_up", "bound" };
 
 test "a part's kind is its one mark" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);

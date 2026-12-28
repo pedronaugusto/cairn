@@ -88,6 +88,23 @@ facts (player):
 - **Outcomes end the quest; `fails` ends it failed.** A quest may have many outcomes, each a different ending. A
   quest ends when its first outcome or failure is reached; reaching two in one step is an error the checker rules out
   where it can and the runtime reports where it cannot.
+- **Given up, and taken again.** The player may put a quest down, which no condition can say: it is the game's word,
+  `giveUp`, for an instance under way, and it is over at once with the status `given_up`, neither done nor failed. Its
+  active keys go, nothing reaches a stage of it any more, and its journal stays. cairn undoes nothing it did, for its
+  effects were the host's to apply, and what became of them (the needles sold, the door opened) only the story knows.
+  So the story says what giving up does, in the one part a quest may tag `[given_up]`: it has no `when`, its lines are
+  the journal's last word, and its effects take back what is to be taken back (`[carrying -= needles]`). It is a
+  stage, so the story reads it (`{ errand.put_down }`), and quests inherit it from shared rules. A quest that writes
+  none is given up all the same.
+  `start` takes a quest that runs once again after it was given up, and no other way: one that starts itself waits for
+  the host then. What is the quest's own starts anew: its stages, what `since` and `before` count from, its declared
+  facts, its roles as given now. What is the story's stays, so a stage over a fact that still holds is reached again at
+  the next step and does what it does again; a story that minds counts from the quest (`since(taken, killed)`) or takes
+  the fact back when it is given up. Of its own facts, a clock never goes back, and one kept per thing stays as it is.
+  A repeat quest's next instance is a new one, and the one given up stays in its journal.
+  All of it is facts written in the one call, so a save made after it holds a quest given up and one made before it
+  holds a quest under way. The effects are the host's to apply before it saves, as a step's are.
+  *Protects:* a log the player can clear, without a quest left half open.
 - **Queries in quests declare what invalidates them.** A host query reads state riverrun cannot see (an
   inventory, a position), so its answer cannot be watched. A query used in a quest condition is declared with the
   stamp of its state, keyed by its arguments where that is finer: `count(kind: ref of item_kind) -> int (reads
@@ -139,8 +156,8 @@ protocol.
   `@since.accepted.day`, `bounty.@count`), so no writer names it and a snapshot saves it by name. Where a `since`
   counts from is kept as the least an int holds when it is 0, so the 0 its fact starts at says it was not taken. Like
   every `one of` in riverrun, these always hold a value: `@status` lists `idle` first, for a quest not started, and
-  `bound` last, for one given its roles and not started; and `@current` holds a stage, its first before any is reached,
-  naming the current stage only while that stage is reached.
+  `bound` last, after `given_up`, for one given its roles and not started; and `@current` holds a stage, its first
+  before any is reached, naming the current stage only while that stage is reached.
 
 Built.
 
@@ -192,13 +209,14 @@ changes (keys added and removed), each with its instance, whose roles `role` rea
 
 ```
 Quests.init(gpa, story, store, host, owners, options) · restored() · deinit()
-start(quest, roles) → instance · bind(quest, roles) · unbound(out) · bump(family, keyed)
-step() → events: started · reached(stage, effects) · left(stage) · ended(stage, failed) · activated · deactivated
+start(quest, roles) → instance · giveUp(instance) → events · bind(quest, roles) · unbound(out) · bump(family, keyed)
+step() → events: started · reached(stage, effects) · left(stage) · ended(stage, failed) · given_up · activated ·
+         deactivated
 status · reached · current · role · started · activeSet · journal(instance, out) · lines · say · readers
 ```
 
 Built, with the named errors `TwoEndings`, `NoFixedPoint`, `TooManyInstances`, `WrongRoles`, `AlreadyStarted`,
-`WrongCount`, `HostStarts` and `HostNotBound`.
+`NotUnderWay`, `WrongCount`, `HostStarts` and `HostNotBound`.
 
 ## Played without the game
 
@@ -220,10 +238,12 @@ which `:help` lists with each quest of the story and its roles:
 - `:start QUEST ROLE=THING…` is the game's `start`: any quest, with its roles, a thing of the role's kind each (the
   story's thing of that name, else one of the game's the play stands in for); a repeat quest's next instance each
   time (`! started bounty(2)`). Refused where the quest is not there, a role is missing, given none or a thing of
-  another kind, or a quest that runs once has started (`delivery` has started already).
+  another kind, or a quest that runs once has started (`delivery` has started already) and was not given up.
 - `:bind QUEST ROLE=THING…` is the game's `bind`, for a quest that starts itself and has roles: its roles given
   before it starts (in place of the stand-ins), refused once it has started; its news, `! roles QUEST`, names whom
   each role now holds (`thief = pip`), by the name the play knows each thing by (`Running.StandIn.name`).
+- `:give_up QUEST` is the game's `giveUp`, of a repeat quest the instance `which` (`:give_up bounty which=2`): the part
+  it reaches, if it has one, is told as a stage, then `! given up QUEST`. Refused where it is not under way.
 
 ```
 > :start bounty target=wolf
@@ -270,7 +290,7 @@ tick:  inventory changes ──▶ stamp(stock, wolf_pelt)
 cairn has no language of its own. Quests are written in `.river` beside the dialogue that drives them: riverrun's
 reader, checker, ids, modules, translation and tools serve both, and a writer learns one thing. cairn adds
 vocabulary, not grammar: the `quest` and `quest rules` kinds, their tag schema (`stage`, `objective`, `outcome`,
-`fails`, `live`, `optional`, `after`, `active`, `keeps`; on a quest `title`, `scope`, `repeat`, `start` and
+`fails`, `given_up`, `live`, `optional`, `after`, `active`, `keeps`; on a quest `title`, `scope`, `repeat`, `start` and
 `follows`) and the builtins `since` and `before`, registered with riverrun's compiler as one package,
 `cairn.package`. What a quest needed that no package should own became riverrun's: a section's own facts and its
 `(role)`s, a section kept per thing, and a condition watched for one thing with its roles.
@@ -282,7 +302,8 @@ Built.
 cairn's pass runs inside riverrun's check, with riverrun's diagnostics:
 
 - every stage's condition typed and every name resolved (riverrun's); each part one kind, an ending never `live`,
-  `optional` only on an objective, a condition on every stage, a body of lines and effects; a quest's facts in the
+  `optional` only on an objective, a condition on every stage but what giving up does, which has none and is one at
+  most, a body of lines and effects; a quest's facts in the
   scope of its stages; an inherited role of the kind the rules read; roles given before a quest that starts itself
   is watched;
 - `after` naming the quest's stages, and acyclic;
@@ -295,8 +316,10 @@ cairn's pass runs inside riverrun's check, with riverrun's diagnostics:
   way there (`once fate is dead`). Conditions are formulas over booleans, a `one of` holding a value and a set
   holding an item, each moving only as the story's effects can move it (the game's any way); ints, queries and
   builtins are free atoms, so what depends on them is unknown and never reported; past 64 atoms, 64 values a
-  condition holds at once, or 32,768 states a quest is left unknown. A condition read by its name is decided as the
-  words it is made of;
+  condition holds at once, or 32,768 states a quest is left unknown. Giving up is the game's to do, and no ending: a
+  quest the player can only give up is stuck. What one taken again can come to is not decided, for the story's facts
+  are then wherever the first time left them; another quest's stages are read as able to go again, but its endings.
+  A condition read by its name is decided as the words it is made of;
 - **endings that can hold together**, refused where neither reads a free atom; the runtime refuses the rest
   (`TwoEndings`);
 - activation keys against the host's manifest of things of the kind `activation`;

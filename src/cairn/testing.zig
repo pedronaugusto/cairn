@@ -18,7 +18,7 @@ pub const Built = struct {
     }
 };
 
-const statuses = [_][]const u8{ "idle", "active", "done", "failed", "bound" };
+const statuses = [_][]const u8{ "idle", "active", "done", "failed", "given_up", "bound" };
 
 /// One quest that starts itself, `noticed when { met }` and `named when { noticed and told }`, its outcome. Its
 /// block is as `edit` leaves the plan: a test that damages it says how.

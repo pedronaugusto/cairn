@@ -74,6 +74,10 @@ world changing with it: that is a quest.
 = lost         when { needles_lost and not delivered }
   [fails]
   Otto's needles went into the mud, and the pig after them.
+= put_down
+  [given_up]
+  [carrying -= needles] [took_needles = false]
+  You gave Otto his needles back.
 ```
 
 That is the quest of `stories/10/errand.river`; the scenes that move it, Otto's stall and Mrs Miller's door, are
@@ -105,16 +109,18 @@ is reached.
   Otto gave you a card of needles for Mrs Miller at the mill, and wants what she owes him.
 ```
 
-A stage is a part with a condition after `when`, and a tag that says which of four kinds it is:
+A stage is a part with a condition after `when`, and a tag that says which kind it is:
 
 - `[stage]`: a step on the way, the errand taken on.
 - `[objective]`: something the player is to do, as the journal lists it: the needles left at the mill, the money
   got. `[optional]` marks one the player may leave undone.
 - `[outcome]`: an ending. Reaching it ends the quest; a quest may have several, each a different ending.
 - `[fails]`: an ending in failure.
+- `[given_up]`: what happens when the player gives the quest up. It has no condition
+  ([below](#when-the-player-gives-one-up)).
 
-Every stage has one kind and a condition. Under its tags go its journal's lines and what reaching it does, and
-nothing else.
+Every stage has one kind, and all but the last kind a condition. Under its tags go its journal's lines and what
+reaching it does, and nothing else.
 
 ## What moves a quest on
 
@@ -348,6 +354,28 @@ Write a failure for every way a quest can be lost. Without one for the needles i
 open for ever, waiting for needles that are gone: the oldest bug a quest has, and the checker finds it
 ([below](#when-the-checker-says-no)).
 
+## When the player gives one up
+
+Many games let the player put a quest down from the journal. Nothing in the story does that; the game says it. The
+quest is over then, and neither done nor failed. What it did stays done, so if the story wants something back it says
+so, in a part tagged `[given_up]`:
+
+```river
+= put_down
+  [given_up]
+  [carrying -= needles] [took_needles = false]
+  You gave Otto his needles back.
+```
+
+It has no `when`, because no condition brings it on. A quest has one at most, and needs none. `errand.put_down` is a
+fact like any stage, so Otto can have something to say about it.
+
+A quest given up can be taken on again, when the game starts it. Its stages, its roles and its own facts begin anew,
+but the story's facts are as they were left. That is why `put_down` sets `took_needles` back: were it still true,
+`taken` would be reached again at once, with no needles to carry.
+
+In a play, `:give_up errand` is the game's call, and `:give_up parcel which=2` gives up one of a quest that repeats.
+
 ## Roles
 
 Someone in the crowd at the fair has the player's purse. Who it is, the game decides: one of the people it has
@@ -503,11 +531,15 @@ OTTO: Needles, thread, buttons!
       :start parcel to=PERSON
   :bind QUEST               the game gives a quest that starts itself its roles, before it starts (cairn)
       :bind cutpurse thief=PERSON
+  :give_up QUEST            the player gives up a quest under way (of a repeat quest, the instance `which`) (cairn)
+      :give_up errand
+      :give_up cutpurse
+      :give_up parcel which=N
   :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)
 ```
 
-`:start` and `:bind` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the game's calls into it
-as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too: the game may start
+`:start`, `:bind` and `:give_up` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the game's
+calls into it as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too: the game may start
 any quest, even one that would start itself. A command that does not fit the story is refused, and says why:
 
 ```console

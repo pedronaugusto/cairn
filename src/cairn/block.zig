@@ -19,7 +19,7 @@ const aegis = @import("aegis");
 /// The block's name in a compiled story.
 pub const name = "cairn";
 /// Bumped when a record, or what a fact it names holds, changes; a reader refuses another.
-pub const version: u32 = 2;
+pub const version: u32 = 3;
 
 /// A fact that is not there.
 pub const none16: u16 = 0xFFFF;
@@ -75,7 +75,10 @@ pub const Kind = enum(u8) {
     outcome = 2,
     /// An ending: the quest failed.
     fails = 3,
+    /// What giving the quest up says and does: reached by the game's `giveUp` alone, never by a condition.
+    given_up = 4,
 
+    /// Whether a stage of this kind ends the quest once its condition holds.
     pub fn ends(k: Kind) bool {
         return k == .outcome or k == .fails;
     }
@@ -105,6 +108,10 @@ pub const Quest = struct {
     roles: []const u16,
     /// Its own stages in the order written, then those it inherits.
     stages: []const Stage,
+    /// The facts put back to where they start when it is taken again after it was given up: its own, but for its
+    /// roles, which it is given anew, its clocks, its moments and those kept per thing. None for a repeat quest,
+    /// whose next instance has facts of its own.
+    fresh: []const u16 = &.{},
 };
 
 pub const Stage = struct {
@@ -202,6 +209,9 @@ const Writer = struct {
         for (q.roles) |r| try w.int(u16, r);
         try w.int(u16, @intCast(q.stages.len)); // safe: asserted above
         for (q.stages) |s| try w.stage(s);
+        aegis.assert.invariant(q.fresh.len <= std.math.maxInt(u16), "a quest has at most as many facts as a story");
+        try w.int(u16, @intCast(q.fresh.len)); // safe: asserted above
+        for (q.fresh) |f| try w.int(u16, f);
     }
 
     fn stage(w: *Writer, s: Stage) error{OutOfMemory}!void {
@@ -280,7 +290,7 @@ pub fn read(arena: std.mem.Allocator, bytes: []const u8) Error!Plan {
 
 // The fewest bytes a quest's record and a stage's take, so a count no bytes could hold is refused before anything
 // is made for it.
-const quest_bytes = 14;
+const quest_bytes = 16;
 const stage_bytes = 20;
 
 const Reader = struct {
@@ -312,6 +322,9 @@ const Reader = struct {
         for (stages) |*s| s.* = try r.stage(arena, roles.len);
         for (stages) |s| for (s.after) |a| if (a >= stages.len) return error.Malformed;
         if (keysOver(stages)) return error.Malformed;
+        const fresh = try arena.alloc(u16, try r.count(u16, std.math.maxInt(u16), 2));
+        for (fresh) |*f| f.* = try r.int(u16);
+        q.fresh = fresh;
         q.roles = roles;
         q.stages = stages;
         return q;
@@ -390,9 +403,10 @@ test "a plan reads back as it was written" {
         .{ .section = 4, .fact = 10, .when = .{ .start = 3, .len = 1 }, .kind = .stage },
         .{ .section = 5, .fact = 11, .when = .{ .start = 4, .len = 3 }, .kind = .objective, .optional = true, .after = &.{0}, .active = &.{ 2, 7 }, .roles = &.{.{ .fact = 9, .role = 0 }} },
         .{ .section = 6, .fact = 12, .when = .{ .start = 7, .len = 2 }, .kind = .outcome, .after = &.{1}, .keeps = &.{1} },
+        .{ .section = 7, .fact = 18, .when = .{ .start = 0, .len = 0 }, .kind = .given_up },
     };
     const plan: Plan = .{
-        .quests = &.{.{ .section = 3, .repeat = true, .starts_itself = false, .status = 13, .current = 14, .count = 15, .roles = &.{9}, .stages = &stages }},
+        .quests = &.{.{ .section = 3, .repeat = true, .starts_itself = false, .status = 13, .current = 14, .count = 15, .roles = &.{9}, .stages = &stages, .fresh = &.{ 10, 11 } }},
         .calls = &.{ .none, .{ .since = .{ .quest = 0, .stage = 0, .fact = 2, .record = 16 } }, .{ .before = .{ .quest = 0, .a = 1, .b = 2, .latch = 17 } } },
         .readers = .{ .starts = &.{ 0, 0, 1, 2 }, .stages = &.{ .{ .quest = 0, .stage = 1 }, .{ .quest = 0, .stage = 2 } } },
     };
@@ -403,7 +417,10 @@ test "a plan reads back as it was written" {
     try std.testing.expect(q.repeat and !q.starts_itself);
     try expect.equal(@as(u16, 15), q.count);
     try expect.equal(Kind.objective, q.stages[1].kind);
-    try std.testing.expect(q.stages[1].optional and !q.stages[1].live);
+    try std.testing.expect(q.stages[1].optional);
+    try std.testing.expect(!q.stages[1].live);
+    try expect.equal(Kind.given_up, q.stages[3].kind);
+    try expect.equalSlices(u16, &.{ 10, 11 }, q.fresh);
     try expect.equalSlices(u32, &.{ 2, 7 }, q.stages[1].active);
     try expect.equal(@as(u8, 0), q.stages[1].roles[0].role);
     try expect.equal(@as(u16, 17), back.calls[2].before.latch);

@@ -79,6 +79,9 @@ facts (player):
 = late         when { part = evening and not handed(to) }
   [fails]
   The last ferry has gone, and the parcel is still with you.
+= put_down
+  [given_up]
+  You left the parcel at the stall.
 ```
 
 ## Load the quests
@@ -127,13 +130,18 @@ stage reached, and shows or hides what a stage turns on.
 
 ```zig
 fn step(g: *Game) !void {
-    for ((try g.quests.step()).events) |event| switch (event.what) {
+    try g.did(try g.quests.step());
+}
+
+/// Does what the quests did: their effects, and what the map shows.
+fn did(g: *Game, done: cairn.Step) !void {
+    for (done.events) |event| switch (event.what) {
         .reached => |reached| for (reached.effects) |effect| {
             _ = try riverrun.facts.apply(g.facts.store(), effect);
         },
         .activated => |key| try g.out.print("The map shows {s}.\n", .{key.name}),
         .deactivated => |key| try g.out.print("The map no longer shows {s}.\n", .{key.name}),
-        .started, .left, .ended => {},
+        .started, .left, .ended, .given_up => {},
     };
 }
 ```
@@ -155,7 +163,25 @@ for (g.quests.journal(quest, &entries)) |entry| {
 }
 ```
 
-`status` says how it stands: `active`, `done` or `failed`.
+`status` says how it stands: `active`, `done`, `failed` or `given_up`.
+
+## Give one up
+
+When the player puts a quest down, the game calls `giveUp` with the instance. The quest is over at once: what it kept
+on the map goes, and no stage of it is reached any more. The call returns what happened, as `step` does, and the game
+does the same with it: the effects of the part the quest marks `[given_up]`, if it writes one, then the keys to hide.
+Apply them before the game saves.
+
+```zig
+/// The player puts a quest down.
+fn putDown(g: *Game, quest: cairn.Instance) !void {
+    try g.did(try g.quests.giveUp(quest));
+}
+```
+
+What the quest did before is not undone. The story takes back what it wants back, under `[given_up]`. `start` takes a
+quest given up again: its own facts and stages start anew, and the story's facts stay as they are. A quest that is not
+under way is refused with `NotUnderWay`.
 
 ## Save
 
@@ -196,6 +222,10 @@ The map no longer shows parcel_marked.
 A parcel to carry (done)
   A parcel from Otto's stall, for Mrs Miller.
   The parcel is with Mrs Miller.
+The map no longer shows parcel_marked.
+A parcel to carry (given_up)
+  A parcel from Otto's stall, for Mrs Miller.
+  You left the parcel at the stall.
 ```
 
 Moving the clock is tide's. [Its guide](https://github.com/pedronaugusto/tide/blob/main/docs/guide.md) goes through

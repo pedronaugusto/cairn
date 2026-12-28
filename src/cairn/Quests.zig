@@ -40,9 +40,9 @@ pub const QuestId = ids.QuestId;
 pub const StageId = ids.StageId;
 pub const Instance = ids.Instance;
 
-/// Where an instance of a quest has got: not started, under way, or ended, at an
-/// ending that is a success or at one that is a failure.
-pub const Status = enum { idle, active, done, failed };
+/// Where an instance of a quest has got: not started, under way, ended, at an
+/// ending that is a success or at one that is a failure, or given up before any.
+pub const Status = enum { idle, active, done, failed, given_up };
 
 /// The most rounds a step takes to a fixed point: cairn's own writes waking further stages.
 pub const max_rounds = 64;
@@ -53,8 +53,10 @@ pub const max_runs = 1 << 24;
 pub const Error = react.Watch.Error || load_.Error || error{
     /// The host is not bound to the story, or has not resolved the things it names.
     HostNotBound,
-    /// `start` or `bind` for a quest that has started.
+    /// `start` or `bind` for a quest that has started, but for `start` of one given up, which takes it again.
     AlreadyStarted,
+    /// `giveUp` for an instance that has not started, or is over.
+    NotUnderWay,
     /// Roles not of the quest's kinds, or not as many as it has.
     WrongRoles,
     /// A quest's instance reached two endings in one step: their conditions can hold at once.
@@ -92,13 +94,16 @@ pub const Event = struct {
         left: StageId,
         /// The instance ended, at an outcome or a failure.
         ended: struct { stage: StageId, failed: bool },
+        /// The instance was given up, by `giveUp`: what that does was said before it, as a stage reached, where the
+        /// quest says any.
+        given_up,
         /// A key of the active set, added or taken away.
         activated: Active.Key,
         deactivated: Active.Key,
     };
 };
 
-/// What a step did, valid until the next step.
+/// What a step did, or a `giveUp`, valid until the next of either.
 pub const Step = struct { events: []const Event };
 
 /// A journal line as it is said: its words, and what the game is told about some of them (`[wave]these[/wave]`), each
@@ -160,7 +165,7 @@ watch: react.Watch,
 runs: std.ArrayList(Run) = .empty,
 free: std.ArrayList(u32) = .empty,
 active: Active = .{},
-/// Events the host's own `start` made, said at the next step.
+/// Events the host's own `start` made, said at the next step, or by the next `giveUp`.
 queued: std.ArrayList(Event) = .empty,
 events: std.ArrayList(Event) = .empty,
 /// The last step returned an error: `events` are what it did, which the next says.
@@ -183,6 +188,9 @@ evaluations: u64 = 0,
 met: ?story_.At = null,
 
 const Change = struct { run: u32, stage: u8, reach: bool };
+
+// How a run is over: at an ending it reached, or given up.
+const Ending = union(enum) { stage: u8, given_up };
 
 // An error a step met, and what of the story it was met at.
 const Met = struct { err: Error, at: ?story_.At = null };
@@ -489,11 +497,15 @@ pub fn activeSet(q: *const Quests) []const Active.Entry {
 /// keyed by the next of its count, or the one run of a quest that runs once. Its stages are evaluated at the next
 /// step, which says it started. A repeat quest starts `facts.max_keys` instances, and is refused another:
 /// `error.TooManyKeys`. A role's value its fact cannot hold is refused by the store's own error, and nothing is written.
-/// After `OutOfMemory`, `restored` builds again what is kept beside the facts.
+/// A quest that runs once and was given up is taken again by it: its own facts, its stages among them, go back to where
+/// they start, but for its clocks and those kept per thing, and the story's stay as they are, so a stage they still
+/// hold for is reached again, and does what it does again. After `OutOfMemory`, `restored` builds again what is kept
+/// beside the facts.
 pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     const p = q.plan(quest);
     try q.fits(p, roles);
-    if (!p.repeat and q.status(.{ .quest = quest }) != .idle) return error.AlreadyStarted;
+    const before = q.status(.{ .quest = quest });
+    if (!p.repeat and before != .idle and before != .given_up) return error.AlreadyStarted;
     const key = if (p.repeat) (try q.counted(p)) + 1 else Value.no_ref;
     if (p.repeat and key > facts.max_keys) return error.TooManyKeys;
     try q.queued.ensureUnusedCapacity(q.gpa, 1);
@@ -503,6 +515,7 @@ pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
         q.begin();
         defer q.finish();
         if (p.repeat) try q.writeFact(p.count, key, .{ .int = @intCast(key) }); // safe: at most max_keys
+        if (before == .given_up) for (p.fresh) |f| try q.writeFact(f, key, q.story.fact(.fromRaw(f)).start());
         for (p.roles, roles) |f, v| try q.writeFact(f, key, v);
         try q.writeFact(p.status, key, statusValue(.active));
         try q.kept.commit();
@@ -534,6 +547,36 @@ pub fn bind(q: *Quests, quest: QuestId, roles: []const Value) Error!void {
     }
     try q.unwatch(quest.raw());
     try q.watchStarts(quest.raw());
+}
+
+/// Gives up an instance under way, at once: the player's or the game's word, never the story's. It is over: its keys
+/// leave the active set, no stage of it is reached any more, and its journal stays to be read. What giving it up does
+/// is the quest's to say, in the part it marks `[given_up]`: that is reached, its effects among the events returned,
+/// for the host to apply before it saves, as a step's; a quest with none is given up with nothing said but that.
+/// Nothing the quest did before is undone, for cairn cannot know what became of it. What earlier calls and a step that
+/// failed had still to say is said first. An instance that has not started, or is over, is `error.NotUnderWay`. A quest
+/// that runs once is taken again by `start`; of a repeat quest `start` makes another. Where it fails the instance is as
+/// it was, and what was still to be said is said by the next step; after `OutOfMemory`, `restored` builds again what is
+/// kept beside the facts.
+pub fn giveUp(q: *Quests, i: Instance) Error!Step {
+    const r = q.runOf(i) orelse return error.NotUnderWay;
+    errdefer q.failed = true;
+    try q.unsaid();
+    try q.carry(r, &.{}, .given_up);
+    q.failed = false;
+    q.met = null;
+    return .{ .events = q.events.items };
+}
+
+// The run of an instance under way.
+fn runOf(q: *const Quests, i: Instance) ?u32 {
+    if (q.status(i) != .active) return null;
+    if (!q.plan(i.quest).repeat) return i.quest.raw();
+    // the instances of the repeat quests follow the quests
+    for (q.runs.items[q.loaded.plan.quests.len..], q.loaded.plan.quests.len..) |x, r| {
+        if (x.status == .active and x.quest == i.quest.raw() and x.key == i.key) return @intCast(r); // safe: at most max_runs
+    }
+    return null;
 }
 
 // Whether the quest's role facts can hold `roles`: what the store would refuse is refused before anything is written.
@@ -621,14 +664,17 @@ fn watchAll(q: *Quests, r: u32) Error!void {
     const x = q.runs.items[r];
     const p = q.loaded.plan.quests[x.quest];
     const i = q.instanceOf(r);
-    for (p.stages, 0..) |st, k| if (st.live or !q.reached(i, .fromRaw(@intCast(k)))) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
+    for (p.stages, 0..) |st, k| {
+        if (st.kind == .given_up) continue; // `giveUp` reaches it, never a condition
+        if (st.live or !q.reached(i, .fromRaw(@intCast(k)))) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
+    }
 }
 
 // The stages a quest that starts itself starts at: those with no `after`.
 fn watchStarts(q: *Quests, r: u32) Error!void {
     const p = q.loaded.plan.quests[q.runs.items[r].quest];
     // a quest starts by a first stage of its own: one it inherits from shared rules is reached once it has started
-    for (p.stages, 0..) |st, k| if (st.after.len == 0 and !st.inherited) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
+    for (p.stages, 0..) |st, k| if (st.after.len == 0 and !st.inherited and st.kind != .given_up) try q.watchStage(r, @intCast(k)); // safe: at most max_stages
 }
 
 fn unwatchStage(q: *Quests, r: u32, k: u8) Error!void {
@@ -682,7 +728,7 @@ fn resumeRun(q: *Quests, r: u32, i: Instance) Error!void {
             try q.activate(r, null);
         },
         .idle => if (q.plan(i.quest).starts_itself and (q.plan(i.quest).roles.len == 0 or q.bound(r))) try q.watchStarts(r),
-        .done, .failed => {},
+        .done, .failed, .given_up => {},
     }
 }
 
@@ -748,14 +794,7 @@ fn answer(user: ?*anyopaque, _: *const story_.Story, index: u32, cx: run.Context
 /// though the moment is over, and its effects read what the moment held; an ending a moment brought beside another is
 /// over with it. After `OutOfMemory`, `restored` builds again what is kept beside the facts.
 pub fn step(q: *Quests) Error!Step {
-    q.met = null;
-    if (!q.failed) q.events.clearRetainingCapacity();
-    // the effects of a stage reached in a step that failed are still to be said
-    if (q.events.items.len == 0) _ = q.step_arena.reset(.retain_capacity);
-    try q.events.appendSlice(q.gpa, q.queued.items);
-    q.queued.clearRetainingCapacity();
-    // the host's facts may have changed since the last: what the effects still to be said leave is worked out anew
-    q.emitted = null;
+    try q.unsaid();
     var left: ?u32 = if (q.options.budget) |b| @max(1, b) else null;
     var failed: ?Met = null;
     var rounds: u32 = 0;
@@ -775,6 +814,20 @@ pub fn step(q: *Quests) Error!Step {
     return .{ .events = q.events.items };
 }
 
+// Begins what a step or a `giveUp` says: what a step that failed did first, then what the host's calls since made.
+fn unsaid(q: *Quests) error{OutOfMemory}!void {
+    q.met = null;
+    if (!q.failed) q.events.clearRetainingCapacity();
+    // the moments the last step's conditions saw are over, and held where what it said is
+    q.happened.clearRetainingCapacity();
+    // the effects of a stage reached in a step that failed are still to be said
+    if (q.events.items.len == 0) _ = q.step_arena.reset(.retain_capacity);
+    try q.events.appendSlice(q.gpa, q.queued.items);
+    q.queued.clearRetainingCapacity();
+    // the host's facts may have changed since the last: what the effects still to be said leave is worked out anew
+    q.emitted = null;
+}
+
 // A step that failed: its error, what it did kept for the next to say. Where the one before it failed too, what they
 // did is said now: what failed is met again at the next step, which returns it.
 fn fail(q: *Quests, f: Met) Error!Step {
@@ -783,7 +836,7 @@ fn fail(q: *Quests, f: Met) Error!Step {
     return if (q.failed) f.err else .{ .events = q.events.items };
 }
 
-/// What of the story the named error the last `step` or `say` returned was met at: a stage's condition, one of
+/// What of the story the named error the last `step`, `giveUp` or `say` returned was met at: a stage's condition, one of
 /// its effects, or a value in a journal line; null where it is about nothing written (`TwoEndings`, `NoFixedPoint`).
 pub fn metAt(q: *const Quests) ?story_.At {
     return q.met orelse q.watch.met;
@@ -838,7 +891,7 @@ fn round(q: *Quests, failed: *?Met) error{OutOfMemory}!bool {
         switch (x.status) {
             .idle => if (holds and st.after.len == 0) q.pending.appendAssumeCapacity(.{ .run = r, .stage = k, .reach = true }),
             .active => if (holds != was and (st.live or holds)) q.pending.appendAssumeCapacity(.{ .run = r, .stage = k, .reach = holds }),
-            .done, .failed => {},
+            .done, .failed, .given_up => {},
         }
     }
     // a run that no longer has a move to make has none for the moments to be kept for
@@ -890,16 +943,22 @@ fn round(q: *Quests, failed: *?Met) error{OutOfMemory}!bool {
     return moved;
 }
 
-// What changed for one run this round, applied: its facts and what is said of it, then what is watched for it, and
-// its keys.
+// What changed for one run this round, applied, and its ending where it reached one.
 fn apply(q: *Quests, r: u32, changes: []const Change) Error!void {
     const p = q.loaded.plan.quests[q.runs.items[r].quest];
-    const starts = q.runs.items[r].status == .idle;
-    var ending: ?u8 = null;
+    var ending: ?Ending = null;
     for (changes) |c| if (c.reach and p.stages[c.stage].kind.ends()) {
         if (ending != null) return error.TwoEndings;
-        ending = c.stage;
+        ending = .{ .stage = c.stage };
     };
+    try q.carry(r, changes, ending);
+}
+
+// A run's changes and its ending, carried out: its facts and what is said of it, then what is watched for it, then its
+// keys.
+fn carry(q: *Quests, r: u32, changes: []const Change, ending: ?Ending) Error!void {
+    const p = q.loaded.plan.quests[q.runs.items[r].quest];
+    const starts = q.runs.items[r].status == .idle;
     // a run that ends is let go, which must not fail once it has ended
     if (ending != null) try q.free.ensureUnusedCapacity(q.gpa, 1);
     var was: [block.max_keys]u32 = undefined;
@@ -919,7 +978,7 @@ fn apply(q: *Quests, r: u32, changes: []const Change) Error!void {
 
 // The facts and the events of a run's changes: started if it was idle, its stages reached and left, then the latches
 // of what it reached, then its ending. All of them, or none where one cannot be worked out.
-fn move(q: *Quests, r: u32, changes: []const Change, starts: bool, ending: ?u8) Error!void {
+fn move(q: *Quests, r: u32, changes: []const Change, starts: bool, ending: ?Ending) Error!void {
     const i = q.instanceOf(r);
     const said = q.events.items.len;
     errdefer {
@@ -935,7 +994,10 @@ fn move(q: *Quests, r: u32, changes: []const Change, starts: bool, ending: ?u8) 
     }
     for (changes) |c| if (c.reach) try q.reach(r, c.stage) else try q.leave(r, c.stage);
     for (changes) |c| if (c.reach) try q.latch(r, c.stage);
-    if (ending) |k| try q.end(r, k);
+    if (ending) |e| switch (e) {
+        .stage => |k| try q.end(r, k),
+        .given_up => try q.drop(r),
+    };
     try q.kept.commit();
 }
 
@@ -980,13 +1042,26 @@ fn end(q: *Quests, r: u32, k: u8) Error!void {
     try q.events.append(q.gpa, .{ .instance = i, .what = .{ .ended = .{ .stage = .fromRaw(k), .failed = failed } } });
 }
 
+// The quest given up: the stage that says what that does, where it has one, and its status.
+fn drop(q: *Quests, r: u32) Error!void {
+    const i = q.instanceOf(r);
+    const p = q.plan(i.quest);
+    for (p.stages, 0..) |st, k| if (st.kind == .given_up) {
+        try q.reach(r, @intCast(k)); // safe: at most max_stages
+        try q.latch(r, @intCast(k)); // safe: at most max_stages
+        break;
+    };
+    try q.writeFact(p.status, i.key, statusValue(.given_up));
+    try q.events.append(q.gpa, .{ .instance = i, .what = .given_up });
+}
+
 // A run ended is let go: a repeat quest's instance is only its facts from now on.
 fn release(q: *Quests, r: u32) void {
     const x = q.runs.items[r];
     if (!q.loaded.plan.quests[x.quest].repeat) return;
     q.gpa.free(x.watched);
     q.runs.items[r] = .{ .quest = x.quest, .key = Value.no_ref, .status = .idle, .watched = &.{} };
-    q.free.appendAssumeCapacity(r); // `apply` or `newRun` made room
+    q.free.appendAssumeCapacity(r); // `carry` or `newRun` made room
 }
 
 // The facts as the effects said so far in this step will leave them, over those the run being moved reads. The host

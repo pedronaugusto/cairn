@@ -120,7 +120,7 @@ test "a stage is one kind, reached by its condition, its body its journal and it
         \\    -> end
     );
     defer b.deinit();
-    try b.has(.err, 4, 3, "`a` is a stage, an objective, an outcome or a failure: mark it with one of `stage`, `objective`, `outcome` or `fails`");
+    try b.has(.err, 4, 3, "`a` is a stage, an objective, an outcome, a failure or what giving up does: mark it with one of `stage`, `objective`, `outcome`, `fails` or `given_up`");
     try b.has(.err, 6, 3, "`b` ends the quest, which stays ended: an ending is never `live`");
     try b.has(.err, 8, 3, "only an objective is `optional`: `c` is a stage");
     try b.has(.err, 10, 3, "`d` is reached when its condition holds: `= d when { … }`");
@@ -1819,6 +1819,299 @@ test "a quest was given its roles when `bind` gave them, whatever their values" 
     _ = try p.quests.step();
     try expect.equal(cairn.Status.done, p.quests.status(early));
     try expect.equal(cairn.Status.idle, p.quests.status(later));
+}
+
+const put_down =
+    \\facts (life):
+    \\  met: bool   (game)
+    \\  day: int   (clock)
+    \\  trust: int
+    \\  carrying: set of needles, money
+    \\== errand (quest)
+    \\  [start host] [scope life]
+    \\facts (life):
+    \\  asked: int
+    \\= taken      when { met }
+    \\  [stage] [active pin]
+    \\  [carrying += needles]
+    \\= late       when { since(taken, day) > 3 }
+    \\  [fails]
+    \\= done       when { asked >= 2 }
+    \\  [outcome]
+    \\= put_down
+    \\  [given_up]
+    \\  You gave the needles back.
+    \\  [carrying -= needles] [trust -= 1]
+    \\== a
+    \\[errand.asked = 1]
+    \\-> end
+;
+
+// What a step or a `giveUp` did, and its effects applied, as a game applies them.
+fn applied(p: *Played, done: cairn.Step, want: []const std.meta.Tag(cairn.Event.What)) !void {
+    try expect.equal(want.len, done.events.len);
+    for (want, done.events) |w, e| {
+        try expect.equal(w, std.meta.activeTag(e.what));
+        if (e.what == .reached) for (e.what.reached.effects) |f| {
+            _ = try facts.apply(p.memory.store(), f);
+        };
+    }
+}
+
+test "a quest given up is over at once: what that does is said, its keys go, and its journal stays" {
+    var p: Played = undefined;
+    try p.init(put_down, .{});
+    defer p.deinit();
+    const i = p.quest("errand");
+    try expect.failure(error.NotUnderWay, p.quests.giveUp(i));
+    // given up before a step said it started: that is said first
+    _ = try p.quests.start(i.quest, &.{});
+    try applied(&p, try p.quests.giveUp(i), &.{ .started, .reached, .given_up });
+    try expect.equal(@as(i64, -1), p.memory.get(p.fact("trust")).int);
+    try expect.failure(error.NotUnderWay, p.quests.giveUp(i));
+    try expect.equal(@as(usize, 0), (try p.quests.step()).events.len);
+    // taken again, and given up under way
+    _ = try p.quests.start(i.quest, &.{});
+    try p.set("met", .{ .boolean = true });
+    try applied(&p, try p.quests.step(), &.{ .started, .reached, .activated });
+    try std.testing.expect(p.memory.get(p.fact("carrying")).set_of.isSet(0));
+    const done = try p.quests.giveUp(i);
+    try expect.equal(p.stage("errand", "put_down"), done.events[0].what.reached.stage);
+    try expect.equal(@as(usize, 2), done.events[0].what.reached.effects.len);
+    try applied(&p, done, &.{ .reached, .given_up, .deactivated });
+    try std.testing.expect(!p.memory.get(p.fact("carrying")).set_of.isSet(0));
+    try expect.equal(@as(i64, -2), p.memory.get(p.fact("trust")).int);
+    try expect.equal(cairn.Status.given_up, p.quests.status(i));
+    try expect.equal(@as(usize, 0), p.quests.activeSet().len);
+    // nothing it waited for moves it any more
+    try p.set("day", .{ .int = 9 });
+    try expect.equal(@as(usize, 0), (try p.quests.step()).events.len);
+    var entries: [4]cairn.Entry = undefined;
+    const journal = p.quests.journal(i, &entries);
+    try expect.equal(@as(usize, 2), journal.len);
+    try expect.equal(p.stage("errand", "taken"), journal[0].stage);
+    try expect.equal(block.Kind.given_up, journal[1].kind);
+    try std.testing.expect(!journal[1].open);
+}
+
+test "a quest taken again starts its own facts anew, and the story's stay as they are" {
+    var p: Played = undefined;
+    try p.init(put_down, .{});
+    defer p.deinit();
+    const i = p.quest("errand");
+    _ = try p.quests.start(i.quest, &.{});
+    try p.set("met", .{ .boolean = true });
+    try p.set("errand.asked", .{ .int = 1 });
+    _ = try p.quests.step();
+    try p.set("day", .{ .int = 3 });
+    _ = try p.quests.giveUp(i);
+    try p.set("day", .{ .int = 5 });
+    _ = try p.quests.start(i.quest, &.{});
+    try expect.equal(@as(i64, 0), p.memory.get(p.fact("errand.asked")).int);
+    try expect.equal(cairn.Status.active, p.quests.status(i));
+    try std.testing.expect(!p.quests.reached(i, p.stage("errand", "put_down")));
+    try std.testing.expect(!p.quests.reached(i, p.stage("errand", "taken")));
+    // `met` is the story's and still holds: `taken` is reached again, and `since` counts from day 5
+    _ = try p.quests.step();
+    try std.testing.expect(p.quests.reached(i, p.stage("errand", "taken")));
+    try p.set("day", .{ .int = 8 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.active, p.quests.status(i));
+    try p.set("day", .{ .int = 9 });
+    _ = try p.quests.step();
+    try expect.equal(cairn.Status.failed, p.quests.status(i));
+    // one that failed is not taken again
+    try expect.failure(error.AlreadyStarted, p.quests.start(i.quest, &.{}));
+}
+
+test "a save made once a quest is given up holds that it is, and it starts by the game's word alone" {
+    var old: Played = undefined;
+    try old.init(put_down, .{});
+    defer old.deinit();
+    const i = old.quest("errand");
+    _ = try old.quests.start(i.quest, &.{});
+    try old.set("met", .{ .boolean = true });
+    try applied(&old, try old.quests.step(), &.{ .started, .reached, .activated });
+    try applied(&old, try old.quests.giveUp(i), &.{ .reached, .given_up, .deactivated });
+    var saved: std.Io.Writer.Allocating = .init(gpa);
+    defer saved.deinit();
+    try facts.snapshot.write(&old.memory, &saved.writer, old.memory.schema.scopeNamed("life").?, old.story.hash());
+    var new: Played = undefined;
+    try new.init(put_down, .{});
+    defer new.deinit();
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    _ = try facts.snapshot.read(&new.memory, arena.allocator(), new.memory.schema.scopeNamed("life").?, new.story.hash(), saved.written());
+    try new.quests.restored();
+    try expect.equal(cairn.Status.given_up, new.quests.status(i));
+    try expect.equal(@as(i64, -1), new.memory.get(new.fact("trust")).int);
+    try expect.equal(@as(usize, 0), (try new.quests.step()).events.len);
+    _ = try new.quests.start(i.quest, &.{});
+    try applied(&new, try new.quests.step(), &.{ .started, .reached, .activated });
+}
+
+test "a quest that starts itself and is given up does not start itself again" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  met: bool   (game)
+        \\  told: bool   (game)
+        \\== q (quest)
+        \\= seen   when { met }
+        \\  [stage]
+        \\= over   when { told }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const i = p.quest("q");
+    try p.set("met", .{ .boolean = true });
+    _ = try p.quests.step();
+    // it says nothing of giving up, and is given up all the same
+    try applied(&p, try p.quests.giveUp(i), &.{.given_up});
+    try p.quests.restored();
+    try p.set("told", .{ .boolean = true });
+    try expect.equal(@as(usize, 0), (try p.quests.step()).events.len);
+    try expect.failure(error.AlreadyStarted, p.quests.bind(i.quest, &.{}));
+    var none: [1]cairn.QuestId = undefined;
+    try expect.equal(@as(usize, 0), p.quests.unbound(&none).len);
+    _ = try p.quests.start(i.quest, &.{});
+    try applied(&p, try p.quests.step(), &.{ .started, .reached, .reached, .ended });
+}
+
+test "one instance of a repeat quest is given up, and the others go on" {
+    var p: Played = undefined;
+    try p.init(
+        \\facts:
+        \\  dead(person): bool   (game)
+        \\== bounty (quest)
+        \\  [repeat]
+        \\facts:
+        \\  target: ref of person   (role)
+        \\= posted   when { true }
+        \\  [stage] [active pin]
+        \\= claimed   when { dead(target) }
+        \\  [outcome]
+    , .{});
+    defer p.deinit();
+    const quest = p.quest("bounty").quest;
+    const first = try p.quests.start(quest, &.{.{ .ref = 41 }});
+    const second = try p.quests.start(quest, &.{.{ .ref = 42 }});
+    _ = try p.quests.step();
+    try applied(&p, try p.quests.giveUp(first), &.{ .given_up, .deactivated });
+    try expect.failure(error.NotUnderWay, p.quests.giveUp(first));
+    try expect.failure(error.NotUnderWay, p.quests.giveUp(.{ .quest = quest, .key = 9 }));
+    // the place it was run in is the next one's, which knows nothing of it
+    const third = try p.quests.start(quest, &.{.{ .ref = 41 }});
+    try expect.equal(@as(u64, 3), third.key);
+    try p.memory.setKey(p.fact("dead"), 42, .{ .boolean = true });
+    try applied(&p, try p.quests.step(), &.{ .started, .reached, .activated, .reached, .ended, .deactivated });
+    try expect.equal(cairn.Status.done, p.quests.status(second));
+    try expect.equal(cairn.Status.active, p.quests.status(third));
+    try expect.equal(cairn.Status.given_up, p.quests.status(first));
+}
+
+test "a giving up that memory runs out in leaves the facts as one or the other, and is done again after `restored`" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var p: Played = undefined;
+        try p.init(put_down, .{});
+        defer p.deinit();
+        var failing: std.testing.FailingAllocator = .init(gpa, .{});
+        p.quests.deinit();
+        p.quests = try .init(failing.allocator(), &p.story, p.memory.store(), &p.host, &p.owners, .{});
+        const i = p.quest("errand");
+        _ = try p.quests.start(i.quest, &.{});
+        try p.set("met", .{ .boolean = true });
+        _ = try p.quests.step();
+        failing.fail_index = failing.alloc_index + n;
+        const last = if (p.quests.giveUp(i)) |_| true else |e| blk: {
+            try expect.equal(error.OutOfMemory, e);
+            break :blk false;
+        };
+        failing.fail_index = std.math.maxInt(usize);
+        if (last) return expect.equal(cairn.Status.given_up, p.quests.status(i));
+        try p.quests.restored();
+        if (p.quests.status(i) == .active) _ = try p.quests.giveUp(i);
+        try expect.equal(cairn.Status.given_up, p.quests.status(i));
+        try std.testing.expect(p.quests.reached(i, p.stage("errand", "put_down")));
+        try expect.equal(@as(usize, 0), p.quests.activeSet().len);
+    }
+}
+
+test "giving up is one part of a quest, with no condition, and is no ending the checker counts on" {
+    var two = try build(
+        \\facts:
+        \\  met: bool   (game)
+        \\== q (quest)
+        \\= a   when { met }
+        \\  [outcome]
+        \\= b
+        \\  [given_up]
+        \\= c
+        \\  [given_up]
+    );
+    defer two.deinit();
+    try two.only(.err, 8, 3, "`b` and `c` both say what giving `q` up does, and it is given up in one way: keep one, and one it inherits is written over by its name");
+    var held = try build(
+        \\facts:
+        \\  met: bool   (game)
+        \\== q (quest)
+        \\= a   when { met }
+        \\  [outcome]
+        \\= b   when { met }
+        \\  [given_up] [live]
+    );
+    defer held.deinit();
+    try expect.equal(@as(usize, 2), held.diags.list.items.len);
+    try held.has(.err, 6, 3, "`b` is reached once, when the quest is given up: it is never `live`");
+    try held.has(.err, 6, 3, "`b` is reached when the game gives the quest up, whatever holds: write `= b` with no `when`");
+    // a quest that can only be got out of by giving it up is stuck
+    var stuck = try build(
+        \\facts:
+        \\  dead: bool
+        \\  asked: bool   (game)
+        \\== q (quest)
+        \\= saved   when { asked and not dead }
+        \\  [outcome]
+        \\= let_go
+        \\  [given_up]
+        \\== a
+        \\[dead = true]
+        \\-> end
+    );
+    defer stuck.deinit();
+    try stuck.only(.err, 4, 4, "`q` can get stuck once `dead` holds: no outcome or failure can be reached from there");
+}
+
+test "a stage of another quest goes when that is taken again, unless it ended it" {
+    const other =
+        \\facts:
+        \\  met: bool   (game)
+        \\== other (quest)
+        \\= taken   when { met }
+        \\  [stage]
+        \\= over    when { met and taken }
+        \\  [outcome]
+        \\
+    ;
+    var goes = try build(other ++
+        \\== q (quest)
+        \\= waits   when { other.taken }
+        \\  [stage]
+        \\= free    when { waits and not other.taken }
+        \\  [outcome]
+    );
+    defer goes.deinit();
+    try expect.equal(@as(usize, 0), goes.diags.list.items.len);
+    var stays = try build(other ++
+        \\== q (quest)
+        \\= waits   when { other.over }
+        \\  [stage]
+        \\= free    when { waits and not other.over }
+        \\  [outcome]
+    );
+    defer stays.deinit();
+    try stays.only(.err, 8, 4, "`q` can get stuck once `other.over` holds: no outcome or failure can be reached from there");
 }
 
 test "the story's dependency index finds the stages that read a fact" {

@@ -140,6 +140,7 @@ const Reader = struct {
         }
         if (stages.items.len > block.max_stages) try r.problem(s.node.name.span, "`{s}` has {d} stages, more than {d}", .{ s.name, stages.items.len, block.max_stages });
         if (stages.items.len > block.max_stages) stages.shrinkRetainingCapacity(block.max_stages);
+        try r.givenUpOnce(s, stages.items);
         try r.keysBound(s, stages.items);
         try r.afters(s, stages.items);
         const ends = for (stages.items) |st| {
@@ -158,6 +159,19 @@ const Reader = struct {
             .stages = stages.items,
             .calls = try r.calls(s, stages.items),
             .refused = refused,
+        };
+    }
+
+    // A quest is given up in one way: what that says and does is one part, its own or one it inherits.
+    fn givenUpOnce(r: *Reader, s: sym.Section, stages: []const Stage) error{OutOfMemory}!void {
+        var first: ?[]const u8 = null;
+        for (stages) |st| if (st.kind == .given_up) {
+            const had = first orelse {
+                first = st.name;
+                continue;
+            };
+            const at = if (written.part(s.node, st.name) != null) st.node.name.span else s.node.name.span;
+            return r.problem(at, "`{s}` and `{s}` both say what giving `{s}` up does, and it is given up in one way: keep one, and one it inherits is written over by its name", .{ had, st.name, s.name });
         };
     }
 
@@ -193,14 +207,17 @@ const Reader = struct {
         const p = s.parts[index].node;
         const kind = written.kindOf(p) orelse {
             // the row refused may be the one that says it
-            if (!written.refused(p)) try r.problem(p.name.span, "`{s}` is a stage, an objective, an outcome or a failure: mark it with one of `stage`, `objective`, `outcome` or `fails`", .{p.name.text});
+            if (!written.refused(p)) try r.problem(p.name.span, "`{s}` is a stage, an objective, an outcome, a failure or what giving up does: mark it with one of `stage`, `objective`, `outcome`, `fails` or `given_up`", .{p.name.text});
             return null;
         };
         const live = written.has(p.tags, "live");
         const optional = written.has(p.tags, "optional");
         if (live and kind.ends()) try r.problem(p.name.span, "`{s}` ends the quest, which stays ended: an ending is never `live`", .{p.name.text});
         if (optional and kind != .objective) try r.problem(p.name.span, "only an objective is `optional`: `{s}` is a {s}", .{ p.name.text, @tagName(kind) });
-        if (p.when == null) try r.problem(p.name.span, "`{s}` is reached when its condition holds: `= {s} when {{ … }}`", .{ p.name.text, p.name.text });
+        if (kind == .given_up) {
+            if (live) try r.problem(p.name.span, "`{s}` is reached once, when the quest is given up: it is never `live`", .{p.name.text});
+            if (p.when != null) try r.problem(p.name.span, "`{s}` is reached when the game gives the quest up, whatever holds: write `= {s}` with no `when`", .{ p.name.text, p.name.text });
+        } else if (p.when == null) try r.problem(p.name.span, "`{s}` is reached when its condition holds: `= {s} when {{ … }}`", .{ p.name.text, p.name.text });
         for (p.body) |st| if (!journal(st)) {
             try r.problem(st.span, "under a stage go its journal's lines and what reaching it does, `[…]`: nothing else", .{});
             break;

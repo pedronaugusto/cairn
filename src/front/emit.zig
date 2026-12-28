@@ -57,7 +57,22 @@ const Emitter = struct {
             .count = if (q.count) |f| e.fact(f) else block.none16,
             .roles = roles,
             .stages = stages,
+            .fresh = try e.fresh(q),
         };
+    }
+
+    // What a quest that runs once has of its own that starts anew when it is taken again: its stages, what it keeps for
+    // itself and what the story declares in it. A clock never goes back, a moment is over by then, its roles are given
+    // anew, and a store clears no fact kept per thing.
+    fn fresh(e: *Emitter, q: read_.Quest) Error![]const u16 {
+        if (q.repeat) return &.{};
+        var out: std.ArrayList(u16) = .empty;
+        for (e.c.checked.facts, 0..) |f, i| {
+            const by = f.by orelse continue;
+            if (!by.eql(q.section) or !f.within or f.role or f.clock or f.moment or f.key != null) continue;
+            try out.append(e.c.arena, e.fact(sym.idOf(sym.FactId, i)));
+        }
+        return out.items;
     }
 
     fn stage(e: *Emitter, st: read_.Stage) Error!block.Stage {
@@ -80,7 +95,8 @@ const Emitter = struct {
 
     fn condition(e: *Emitter, p: *const ast.Subsection) Error!block.Range {
         if (e.conditions.get(p)) |r| return r;
-        const w = if (p.when) |*w| w else unreachable; // unreachable: cairn's reader refuses a stage with no condition
+        // cairn's reader refuses every other stage with no condition
+        const w = if (p.when) |*w| w else return .{ .start = 0, .len = 0 };
         const r = try compile_.condition(e.c, w);
         const out: block.Range = .{ .start = r.start, .len = r.len };
         try e.conditions.put(e.c.arena, p, out);

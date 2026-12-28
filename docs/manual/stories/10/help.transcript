@@ -26,4 +26,8 @@ OTTO: Needles, thread, buttons!
       :start parcel to=PERSON
   :bind QUEST               the game gives a quest that starts itself its roles, before it starts (cairn)
       :bind cutpurse thief=PERSON
+  :give_up QUEST            the player gives up a quest under way (of a repeat quest, the instance `which`) (cairn)
+      :give_up errand
+      :give_up cutpurse
+      :give_up parcel which=N
   :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)

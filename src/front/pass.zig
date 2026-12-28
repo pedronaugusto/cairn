@@ -82,6 +82,8 @@ fn decide(c: *check_.Checker, a: std.mem.Allocator, story: *const check_.Checked
         try c.err(s.node.name.span, "`{s}` can get stuck{s}: no outcome or failure can be reached from there", .{ s.name, try describe(a, story, f.atoms.list.items, way) });
     };
     for (q.stages, out.reached) |st, reached| {
+        // the game reaches it, by giving the quest up
+        if (st.kind == .given_up) continue;
         if (reached or analysis.reads(f.conds[stageIndex(q, st)]) & freeBits(f.atoms.list.items) != 0) continue;
         try c.warn(st.node.name.span, "`{s}` can never be reached: nothing the story does makes its condition hold", .{st.name});
     }
@@ -113,7 +115,8 @@ fn modelOf(a: std.mem.Allocator, story: *const check_.Checked, effects: *const a
         for (q.stages, atom_of) |st, *at| if (st.fact.eql(x.flag)) {
             at.* = @intCast(i); // safe: an atom is below max_atoms
         };
-        if (stages.get(x.flag)) |other| w.* = .{ .up = other.node.name.span, .down = if (other.live) other.node.name.span else null };
+        // another quest given up and taken again starts anew, so a stage of it goes unless it ended the quest
+        if (stages.get(x.flag)) |other| w.* = .{ .up = other.node.name.span, .down = if (other.live or !other.kind.ends()) other.node.name.span else null };
     }
     const live = try a.alloc(bool, q.stages.len);
     const ends = try a.alloc(bool, q.stages.len);

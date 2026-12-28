@@ -30,6 +30,9 @@ facts (player):
 = late         when { part = evening and not handed(to) }
   [fails]
   The last ferry has gone, and the parcel is still with you.
+= put_down
+  [given_up]
+  You left the parcel at the stall.
 
 == landing
 The landing is dark, and the boat tied up under the lantern.

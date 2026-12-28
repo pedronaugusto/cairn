@@ -11,8 +11,10 @@
 //! The game's calls into cairn that change what the story tells are offered
 //! to the player as the play's commands: `:start QUEST ROLE=THING…`, the
 //! game's `start` of any quest with its roles (a repeat quest's next
-//! instance each time), and `:bind QUEST ROLE=THING…`, the game's `bind` of
-//! the roles of a quest that starts itself, before it does.
+//! instance each time), `:bind QUEST ROLE=THING…`, the game's `bind` of
+//! the roles of a quest that starts itself, before it does, and
+//! `:give_up QUEST`, the game's `giveUp` of one under way (a repeat quest's
+//! says which, `which=2`).
 
 const std = @import("std");
 const river = @import("riverrun-compiler");
@@ -27,6 +29,7 @@ const run = runtime.run;
 pub const running: river.Running = .{ .name = "cairn", .start = start, .stop = stop, .builtins = builtins, .step = step, .bump = bump, .commands = &.{
     .{ .name = "start", .object = "quest", .help = "the game starts a quest, its roles given (a repeat quest's next instance)", .forms = everyQuest, .run = startQuest },
     .{ .name = "bind", .object = "quest", .help = "the game gives a quest that starts itself its roles, before it starts", .forms = selfStarting, .run = bindQuest },
+    .{ .name = "give_up", .object = "quest", .help = "the player gives up a quest under way (of a repeat quest, the instance `which`)", .forms = everyInstance, .run = giveUp },
 } };
 
 const State = struct {
@@ -94,6 +97,12 @@ fn step(state: *anyopaque, told: *river.Running.Told) error{ OutOfMemory, Stoppe
         error.NoFixedPoint => return told.stop("live stages kept changing each other for {d} rounds", .{cairn.max_rounds}),
         else => return told.stopAt(q.metAt(), "a quest's stage met {s}", .{describe(e)}),
     };
+    try tell(st, done, told);
+}
+
+// Each thing a step or a `giveUp` did, said.
+fn tell(st: *State, done: cairn.Step, told: *river.Running.Told) error{ OutOfMemory, Stopped }!void {
+    const q = &st.quests;
     for (done.events) |e| switch (e.what) {
         .started => try told.say(.{ .what = "started", .name = try instanceName(told.arena, st, e.instance) }),
         .reached => |r| {
@@ -111,6 +120,7 @@ fn step(state: *anyopaque, told: *river.Running.Told) error{ OutOfMemory, Stoppe
         },
         .left => |stage| try told.say(.{ .what = "left", .name = try stageOf(told.arena, st, e.instance, stage) }),
         .ended => |end| try told.say(.{ .what = if (end.failed) "failed" else "ended", .name = try stageOf(told.arena, st, e.instance, end.stage) }),
+        .given_up => try told.say(.{ .what = "given up", .name = try instanceName(told.arena, st, e.instance) }),
         // a key is active for an instance, so a repeat quest's many say whose it is
         .activated => |key| try told.say(.{ .what = "active", .name = try told.arena.print("{s} for {s}", .{ key.name, try instanceName(told.arena, st, e.instance) }) }),
         .deactivated => |key| try told.say(.{ .what = "inactive", .name = try told.arena.print("{s} for {s}", .{ key.name, try instanceName(told.arena, st, e.instance) }) }),
@@ -135,6 +145,41 @@ fn everyQuest(state: *anyopaque, a: std.mem.Allocator) error{OutOfMemory}![]cons
     const out = try a.alloc(river.Running.Form, st.quests.quests().len);
     for (out, st.quests.quests(), 0..) |*f, _, i| f.* = try formOf(a, st, .fromRaw(@intCast(i))); // safe: at most max_quests
     return out;
+}
+
+// Every quest, as what asks about one instance names it: a repeat quest's by its number.
+fn everyInstance(state: *anyopaque, a: std.mem.Allocator) error{OutOfMemory}![]const river.Running.Form {
+    const st: *State = @ptrCast(@alignCast(state)); // safe: made by `start` from a *State
+    const out = try a.alloc(river.Running.Form, st.quests.quests().len);
+    for (out, st.quests.quests(), 0..) |*f, p, i| {
+        const which: []const river.Running.Param = if (p.repeat) &.{.{ .name = "which", .type = .{ .kind = .int } }} else &.{};
+        f.* = .{ .object = questName(st, .fromRaw(@intCast(i))), .params = which }; // safe: at most max_quests
+    }
+    return out;
+}
+
+// The instance a form of `everyInstance` names; refused where the quest has started no such one.
+fn instanceOf(st: *const State, forms: []const river.Running.Form, form: usize, args: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused }!cairn.Instance {
+    const q = questOf(st, forms, form);
+    if (args.len == 0) return .{ .quest = q };
+    const which = args[0].int;
+    if (which < 1 or which > st.quests.started(q)) return told.refuse("`{s}` has started {d}: there is no `{s}({d})`", .{ questName(st, q), st.quests.started(q), questName(st, q), which });
+    return .{ .quest = q, .key = @intCast(which) }; // safe: at least 1
+}
+
+fn giveUp(state: *anyopaque, form: usize, args: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const st: *State = @ptrCast(@alignCast(state)); // safe: made by `start` from a *State
+    const i = try instanceOf(st, try everyInstance(state, told.arena), form, args, told);
+    const name = try instanceName(told.arena, st, i);
+    const done = st.quests.giveUp(i) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotUnderWay => return switch (st.quests.status(i)) {
+            .idle => told.refuse("`{s}` has not started: there is nothing to give up", .{name}),
+            .active, .done, .failed, .given_up => told.refuse("`{s}` is over: there is nothing to give up", .{name}),
+        },
+        else => return told.stopAt(st.quests.metAt(), "giving up `{s}` met {s}", .{ name, describe(e) }),
+    };
+    try tell(st, done, told);
 }
 
 // The quests that start themselves and have roles, which the game gives them before they do.
@@ -167,7 +212,7 @@ fn startQuest(state: *anyopaque, form: usize, args: []const facts.Value, told: *
     try rolesGiven(st, q, args, told);
     _ = st.quests.start(q, args) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.AlreadyStarted => return told.refuse("`{s}` has started already: a quest that runs once starts once (a repeat quest starts as often as the game says)", .{questName(st, q)}),
+        error.AlreadyStarted => return told.refuse("`{s}` has started already: a quest that runs once starts once, unless it was given up (a repeat quest starts as often as the game says)", .{questName(st, q)}),
         error.WrongRoles => return told.refuse("`{s}` takes its roles each a thing of its kind", .{questName(st, q)}),
         error.TooManyInstances => return told.refuse("`{s}` runs as many instances as cairn holds ({d})", .{ questName(st, q), cairn.Quests.max_runs }),
         else => return told.stop("cairn could not start `{s}` ({t})", .{ questName(st, q), e }),

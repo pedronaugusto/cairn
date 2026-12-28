@@ -39,6 +39,7 @@ const stage_keys = [_]Key{
     .{ .name = "objective", .on = part },
     .{ .name = "outcome", .on = part },
     .{ .name = "fails", .on = part },
+    .{ .name = "given_up", .on = part },
     .{ .name = "live", .on = part },
     .{ .name = "optional", .on = part },
     .{ .name = "after", .on = part, .value = .{ .judge = judge.after }, .count = .many },

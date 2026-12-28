@@ -40,6 +40,10 @@ const:
 = lost         when { needles_lost and not delivered }
   [fails]
   Otto's needles went into the mud, and the pig after them.
+= put_down
+  [given_up]
+  [carrying -= needles] [took_needles = false]
+  You gave Otto his needles back.
 
 == cutpurse (quest)
   [title "A light hand"] [scope player]

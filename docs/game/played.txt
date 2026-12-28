@@ -8,3 +8,7 @@ The map no longer shows parcel_marked.
 A parcel to carry (done)
   A parcel from Otto's stall, for Mrs Miller.
   The parcel is with Mrs Miller.
+The map no longer shows parcel_marked.
+A parcel to carry (given_up)
+  A parcel from Otto's stall, for Mrs Miller.
+  You left the parcel at the stall.
