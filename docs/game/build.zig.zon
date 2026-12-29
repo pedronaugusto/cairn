@@ -6,13 +6,13 @@
     .paths = .{ "build.zig", "build.zig.zon", "src", "story" },
     .dependencies = .{
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun#1ac82dc78614d24bb7ad4ecd771fd50ebc5c8e04",
-            .hash = "riverrun-0.2.3-6jhPc_5jHwBjRbAgOdjlpCLcI28254ikaw9bD325M244",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.3.0#9a2dd16e2048cad47187606e31d5616ef870afcd",
+            .hash = "riverrun-0.3.0-6jhPc99kHwB2P3GzLpqr8GO_V1VHCiUpXdZDHQUGY64a",
         },
         .cairn = .{ .path = "../.." },
         .tide = .{
-            .url = "git+https://github.com/pedronaugusto/tide#bae7b3cf25faa35011109fa931990b407c1f436e",
-            .hash = "tide-0.2.3-9iw3JN6LBQDJRkEMB86zoMRM_CTZJ8nY0vfJJ2MvjDjX",
+            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.3.0#1559d9dc22bec252b64770ac6aa0a7f849e81efd",
+            .hash = "tide-0.3.0-9iw3JCmMBQBxnPO61_5LAjJiFknGeF0i3F48kbPPso0k",
         },
     },
 }

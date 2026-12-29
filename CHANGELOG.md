@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Breaking
 
 - `Quests.say` returns a `Quests.Said`, the words and the marks among them, where it returned the words: write
@@ -40,6 +42,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   decided as if its words were written there.
 - What the reader refused of a quest is told once: no second error follows from a refused row, and a quest is not said
   to be stuck, or never to end, for a row that is missing.
+
+### Changed
+
+- Pins aegis 0.7.0, riverrun 0.3.0 and tide 0.3.0.
 
 ## [0.2.3] - 2026-12-27
 
