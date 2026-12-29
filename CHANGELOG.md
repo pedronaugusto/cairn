@@ -6,13 +6,18 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Breaking
 
-- `Quests.say` returns a `Said`, the words and the marks among them, where it returned the words: write
+- `Quests.say` returns a `Quests.Said`, the words and the marks among them, where it returned the words: write
   `(try quests.say(…)).words`.
-- `Quests.Status` and `block.Kind` have a member `given_up`, and `Quests.Event.What` one of the same name: a `switch`
-  over a status, a stage's kind or an event answers it. `Quests.Error` has `NotUnderWay`.
+- `Quests.Status` (`Status`), `Quests.Event.What` and `block.Kind` have a member `given_up`, and `block.Call` one
+  `reached`: a `switch` that lists them all names it.
+- `Quests.Error` (`Error`) has `NotUnderWay`, and so has what gives it: `Quests.init`, `Quests.restored`,
+  `Quests.start`, `Quests.bind`, `Quests.step`, `Quests.bump` and `Quests.say`.
+- `Quests.start` takes a quest that runs once and was given up, and starts it anew; one that is under way, done or
+  failed is `AlreadyStarted` as before.
 - `reached` in a quest is cairn's builtin: a query of that name the story declares is not asked there.
-- The block is version 3, `block.Call` with `reached`, `block.Quest` with `fresh`, and `@status` lists `given_up` before
-  `bound`: stories are compiled again. Saves are read as they were.
+- The block is version 3 (`block.version`): a story is compiled again. `block.Quest.fresh` is new in it, with a default,
+  and so is `read.Quest.refused` in `cairn-compiler`.
+- A quest's `@status` lists `given_up` before `bound`. Saves name the value, so one made before reads as it was.
 - cairn is written for the riverrun after 0.2.3: a tree with rows the reader refused, marks among words, and conditions
   with names.
 
