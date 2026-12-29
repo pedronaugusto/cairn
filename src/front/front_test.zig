@@ -2166,6 +2166,48 @@ test "one instance of a repeat quest is given up, and the others go on" {
     try expect.equal(cairn.Status.given_up, p.quests.status(first));
 }
 
+test "a start of a repeat quest that memory runs out in makes its instance or none, and goes on after `restored`" {
+    var n: usize = 0;
+    while (true) : (n += 1) {
+        var p: Played = undefined;
+        try p.init(
+            \\facts:
+            \\  dead(person): bool   (game)
+            \\== bounty (quest)
+            \\  [repeat]
+            \\facts:
+            \\  target: ref of person   (role)
+            \\= posted   when { true }
+            \\  [stage] [active pin]
+            \\= claimed   when { dead(target) }
+            \\  [outcome]
+        , .{});
+        defer p.deinit();
+        var failing: std.testing.FailingAllocator = .init(gpa, .{});
+        p.quests.deinit();
+        p.quests = try .init(failing.allocator(), &p.story, p.memory.store(), &p.host, &p.owners, .{});
+        const quest = p.quest("bounty").quest;
+        const i: cairn.Instance = .{ .quest = quest, .key = 1 };
+        failing.fail_index = failing.alloc_index + n;
+        const last = if (p.quests.start(quest, &.{.{ .ref = 41 }})) |_| true else |e| blk: {
+            try expect.equal(error.OutOfMemory, e);
+            break :blk false;
+        };
+        failing.fail_index = std.math.maxInt(usize);
+        if (!last) {
+            const made = p.quests.started(quest) == 1;
+            try expect.equal(if (made) cairn.Status.active else cairn.Status.idle, p.quests.status(i));
+            try p.quests.restored();
+            if (!made) try expect.equal(i, try p.quests.start(quest, &.{.{ .ref = 41 }}));
+        }
+        try p.memory.setKey(p.fact("dead"), 41, .{ .boolean = true });
+        _ = try p.quests.step();
+        try expect.equal(cairn.Status.done, p.quests.status(i));
+        try expect.equal(@as(usize, 0), p.quests.activeSet().len);
+        if (last) return;
+    }
+}
+
 test "a giving up that memory runs out in leaves the facts as one or the other, and is done again after `restored`" {
     var n: usize = 0;
     while (true) : (n += 1) {

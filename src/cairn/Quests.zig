@@ -524,7 +524,7 @@ pub fn activeSet(q: *const Quests) []const Active.Entry {
 /// A quest that runs once and was given up is taken again by it: its own facts, its stages among them, go back to where
 /// they start, but for its clocks and those kept per thing, and the story's stay as they are, so a stage they still
 /// hold for is reached again, and does what it does again. After `OutOfMemory`, `restored` builds again what is kept
-/// beside the facts.
+/// beside the facts, and `status` says whether the instance was made: it is under way, or nothing of it is there.
 pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     const p = q.plan(quest);
     try q.fits(p, roles);
@@ -534,8 +534,9 @@ pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
     if (p.repeat and key > facts.max_keys) return error.TooManyKeys;
     try q.queued.ensureUnusedCapacity(q.gpa, 1);
     const r = if (p.repeat) try q.newRun(quest.raw(), key) else quest.raw();
-    errdefer if (p.repeat) q.abandon(r);
     {
+        // nothing is watched for a new run yet, so letting it go cannot fail
+        errdefer q.release(r);
         q.begin();
         defer q.finish();
         if (p.repeat) try q.writeFact(p.count, key, .{ .int = @intCast(key) }); // safe: at most max_keys
@@ -544,7 +545,8 @@ pub fn start(q: *Quests, quest: QuestId, roles: []const Value) Error!Instance {
         try q.writeFact(p.status, key, statusValue(.active));
         try q.kept.commit();
     }
-    // from here, for the watch borrows a role's text from the host's facts
+    // from here the instance is under way in the facts, and its run stays whatever fails: `restored` finds it there
+    // only now, for the watch borrows a role's text from the host's facts
     // the first stages of a quest bound before it started were watched for the roles it had then
     try q.unwatch(r);
     try q.watchAll(r);
@@ -669,14 +671,6 @@ fn newRun(q: *Quests, quest: u32, key: u64) Error!u32 {
     };
     q.runs.items[at] = r;
     return at;
-}
-
-// Lets go of a run that could not start.
-fn abandon(q: *Quests, r: u32) void {
-    q.runs.items[r].status = .done;
-    // glint-ignore: Z026 -- a run whose conditions cannot be let go stays, done, and never moves
-    q.unwatch(r) catch return;
-    q.release(r);
 }
 
 // ---------------------------------------------------------------- watching
@@ -1111,7 +1105,8 @@ fn drop(q: *Quests, r: u32) Error!void {
     try q.events.append(q.gpa, .{ .instance = i, .what = .given_up });
 }
 
-// A run ended is let go: a repeat quest's instance is only its facts from now on.
+// A run ended, or never started, is let go, with nothing watched for it: a repeat quest's instance is only its facts
+// from now on.
 fn release(q: *Quests, r: u32) void {
     const x = q.runs.items[r];
     if (!q.loaded.plan.quests[x.quest].repeat) return;
