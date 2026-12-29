@@ -491,7 +491,7 @@ test "a formula over a quest's atoms holds as its condition would" {
     const g: Formula = &.{ .{ .atom = 1 }, .{ .atom = 0 }, .both };
     try std.testing.expect(together(&atoms, f, g) == .no);
     try std.testing.expect(together(&atoms, f, &.{.{ .atom = 0 }}) == .yes);
-    // two of three, the first counted twice
+    // two of three, and one counted twice
     const most: Formula = &.{ .{ .atom = 0 }, .{ .atom = 1 }, .{ .atom = 2 }, .{ .at_least = .{ .of = 3, .n = 2 } } };
     for ([_]u64{ 0b000, 0b001, 0b010, 0b100 }) |bits| try std.testing.expect(!holds(most, bits));
     for ([_]u64{ 0b011, 0b101, 0b110, 0b111 }) |bits| try std.testing.expect(holds(most, bits));

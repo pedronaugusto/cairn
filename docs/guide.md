@@ -172,7 +172,7 @@ arena it is given, and it changes nothing, so the game may ask whenever the jour
 ## Give one up
 
 When the player puts a quest down, the game calls `giveUp` with the instance. The quest is over at once: what it kept
-on the map goes, and no stage of it is reached any more. The call returns what happened, as `step` does, and the game
+on the map goes, and nothing reaches a stage of it from then on. The call returns what happened, as `step` does, and the game
 does the same with it: the effects of the part the quest marks `[given_up]`, if it writes one, then the keys to hide.
 Apply them before the game saves.
 

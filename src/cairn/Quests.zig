@@ -574,7 +574,7 @@ pub fn bind(q: *Quests, quest: QuestId, roles: []const Value) Error!void {
 }
 
 /// Gives up an instance under way, at once: the player's or the game's word, never the story's. It is over: its keys
-/// leave the active set, no stage of it is reached any more, and its journal stays to be read. What giving it up does
+/// leave the active set, nothing reaches a stage of it from then on, and its journal stays to be read. What giving it up does
 /// is the quest's to say, in the part it marks `[given_up]`: that is reached, its effects among the events returned,
 /// for the host to apply before it saves, as a step's; a quest with none is given up with nothing said but that.
 /// Nothing the quest did before is undone, for cairn cannot know what became of it. What earlier calls and a step that

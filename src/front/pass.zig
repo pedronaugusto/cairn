@@ -175,7 +175,7 @@ fn settles(c: *check_.Checker, a: std.mem.Allocator, story: *const check_.Checke
         var list: std.ArrayList(u32) = .empty;
         const read = if (st.node.when) |*w| try reads_.of(a, story, w) else &.{};
         for (read) |x| {
-            // what `since` and `before` count from is kept once it is reached: it settles
+            // these settle: `since` is 0 once its stage is left, or reached anew, and `before` is kept once it holds
             if (x.what != .fact or x.through == .since or x.through == .before) continue;
             const k = by_fact.get(x.what.fact) orelse continue;
             try list.append(a, k);
