@@ -8,7 +8,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - `Quests.say` returns a `Quests.Said`, the words and the marks among them, where it returned the words: write
   `(try quests.say(…)).words`.
-- `Quests.Status` (`Status`), `Quests.Event.What` and `block.Kind` have a member `given_up`, and `block.Call` one
+- `Quests.Status` (`Status`), `Event.What` (`Quests.Event.What`) and `block.Kind` have a member `given_up`, and `block.Call` one
   `reached`: a `switch` that lists them all names it.
 - `Quests.Error` (`Error`) has `NotUnderWay`, and so has what gives it: `Quests.init`, `Quests.restored`,
   `Quests.start`, `Quests.bind`, `Quests.step`, `Quests.bump` and `Quests.say`.

@@ -67,11 +67,6 @@ const Game = struct {
         try g.did(try g.quests.step());
     }
 
-    /// The player puts a quest down.
-    fn putDown(g: *Game, quest: cairn.Instance) !void {
-        try g.did(try g.quests.giveUp(quest));
-    }
-
     /// Does what the quests did: their effects, and what the map shows.
     fn did(g: *Game, done: cairn.Step) !void {
         for (done.events) |event| switch (event.what) {
@@ -82,6 +77,11 @@ const Game = struct {
             .deactivated => |key| try g.out.print("The map no longer shows {s}.\n", .{key.name}),
             .started, .left, .ended, .given_up => {},
         };
+    }
+
+    /// The player puts a quest down.
+    fn putDown(g: *Game, quest: cairn.Instance) !void {
+        try g.did(try g.quests.giveUp(quest));
     }
 
     /// Moves the clock on, tells what came due, and lets the quests see it.

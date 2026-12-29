@@ -619,10 +619,11 @@ pub fn why(q: *Quests, a: std.mem.Allocator, i: Instance, stage: StageId) Error!
 // The run of an instance under way.
 fn runOf(q: *const Quests, i: Instance) ?u32 {
     if (q.status(i) != .active) return null;
-    if (!q.plan(i.quest).repeat) return i.quest.raw();
+    const quest = i.quest.raw();
+    if (!q.plan(i.quest).repeat) return quest;
     // the instances of the repeat quests follow the quests
     for (q.runs.items[q.loaded.plan.quests.len..], q.loaded.plan.quests.len..) |x, r| {
-        if (x.status == .active and x.quest == i.quest.raw() and x.key == i.key) return @intCast(r); // safe: at most max_runs
+        if (x.status == .active and x.quest == quest and x.key == i.key) return @intCast(r); // safe: at most max_runs
     }
     return null;
 }
