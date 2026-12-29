@@ -20,8 +20,8 @@
             .hash = "shakedown-0.10.0-BR8U43U2JAAJ67hJ1SHjx5Cg4-jT3CyqMGTdqTLFIVUM",
         },
         .tide = .{
-            .url = "git+https://github.com/pedronaugusto/tide?ref=v0.2.3#f882397cc858bd5fdebd527efe1d25f68fb004ae",
-            .hash = "tide-0.2.3-9iw3JCrZAwACVLUy9nyWIBirmXqs3_hji68F6T9UBo_x",
+            .url = "git+https://github.com/pedronaugusto/tide#bae7b3cf25faa35011109fa931990b407c1f436e",
+            .hash = "tide-0.2.3-9iw3JN6LBQDJRkEMB86zoMRM_CTZJ8nY0vfJJ2MvjDjX",
         },
     },
     .tools = .{

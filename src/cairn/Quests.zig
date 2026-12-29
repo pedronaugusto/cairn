@@ -623,7 +623,7 @@ fn runOf(q: *const Quests, i: Instance) ?u32 {
     if (!q.plan(i.quest).repeat) return quest;
     // the instances of the repeat quests follow the quests
     for (q.runs.items[q.loaded.plan.quests.len..], q.loaded.plan.quests.len..) |x, r| {
-        if (x.status == .active and x.quest == quest and x.key == i.key) return @intCast(r); // safe: at most max_runs
+        if (x.status == .active and i.quest.eql(.fromRaw(x.quest)) and x.key == i.key) return @intCast(r); // safe: at most max_runs
     }
     return null;
 }

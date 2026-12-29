@@ -539,16 +539,19 @@ OTTO: Needles, thread, buttons!
   :give_up QUEST            the player gives up a quest under way (of a repeat quest, the instance `which`) (cairn)
       :give_up errand
       :give_up cutpurse
-      :give_up parcel which=N
+      :give_up parcel which=NUMBER
   :why QUEST                why each stage still to be reached is not (of a repeat quest, the instance `which`) (cairn)
       :why errand
       :why cutpurse
-      :why parcel which=N
+      :why parcel which=NUMBER
   :cancel SCENE             the game takes a scene the story schedules off the calendar: it comes due no more (tide)
+  :pause SCENE              the game holds back a scene the story schedules: what falls meanwhile never comes due (tide)
+  :resume SCENE             the game lets a scene it paused come due again, from now on (tide)
+  :next                     what comes next on each clock, at the most eight: nothing moves (tide)
 ```
 
-`:start`, `:bind`, `:give_up` and `:why` are cairn's, marked `(cairn)`, and `:cancel` is tide's: a package offers the
-game's calls into it as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too:
+`:start`, `:bind`, `:give_up` and `:why` are cairn's, marked `(cairn)`, and the last four are tide's: a package offers
+the game's calls into it as the play's commands, and `:help` lists them after the play's own. `:start errand` is there too:
 the game may start any quest, even one that would start itself. A command that does not fit the story is refused, and
 says why:
 
