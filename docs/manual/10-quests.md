@@ -548,6 +548,7 @@ OTTO: Needles, thread, buttons!
   :pause SCENE              the game holds back a scene the story schedules: what falls meanwhile never comes due (tide)
   :resume SCENE             the game lets a scene it paused come due again, from now on (tide)
   :next                     what comes next on each clock, at the most eight: nothing moves (tide)
+      :next
 ```
 
 `:start`, `:bind`, `:give_up` and `:why` are cairn's, marked `(cairn)`, and the last four are tide's: a package offers

@@ -38,3 +38,4 @@ OTTO: Needles, thread, buttons!
   :pause SCENE              the game holds back a scene the story schedules: what falls meanwhile never comes due (tide)
   :resume SCENE             the game lets a scene it paused come due again, from now on (tide)
   :next                     what comes next on each clock, at the most eight: nothing moves (tide)
+      :next
