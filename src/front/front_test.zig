@@ -631,12 +631,13 @@ test "a condition with a name is decided as the words it is made of" {
     var apart = try build(
         \\facts:
         \\  met: bool   (game)
+        \\  late: bool   (game)
         \\conditions:
         \\  known   when { met }
         \\== q (quest)
         \\= named   when { known }
         \\  [outcome]
-        \\= gone    when { not known }
+        \\= gone    when { late and not known }
         \\  [fails]
     );
     defer apart.deinit();
@@ -2242,6 +2243,7 @@ test "a stage of another quest goes when that is taken again, unless it ended it
     const other =
         \\facts:
         \\  met: bool   (game)
+        \\  asked: bool   (game)
         \\== other (quest)
         \\= taken   when { met }
         \\  [stage]
@@ -2251,7 +2253,7 @@ test "a stage of another quest goes when that is taken again, unless it ended it
     ;
     var goes = try build(other ++
         \\== q (quest)
-        \\= waits   when { other.taken }
+        \\= waits   when { asked }
         \\  [stage]
         \\= free    when { waits and not other.taken }
         \\  [outcome]
@@ -2260,13 +2262,13 @@ test "a stage of another quest goes when that is taken again, unless it ended it
     try expect.equal(@as(usize, 0), goes.diags.list.items.len);
     var stays = try build(other ++
         \\== q (quest)
-        \\= waits   when { other.over }
+        \\= waits   when { asked }
         \\  [stage]
         \\= free    when { waits and not other.over }
         \\  [outcome]
     );
     defer stays.deinit();
-    try stays.only(.err, 8, 4, "`q` can get stuck once `other.over` holds: no outcome or failure can be reached from there");
+    try stays.only(.err, 9, 4, "`q` can get stuck once `other.over` holds: no outcome or failure can be reached from there");
 }
 
 // A need as a test writes it: how deep it stands, what a group asks of those under it or what has to hold, and the two
@@ -2342,9 +2344,9 @@ test "why a stage is not reached: what its condition still waits for, group by g
     try p.set("c", .{ .boolean = false });
     try waitsFor(try p.quests.why(a, i, over), &.{.{ 0, "place = mill", null }});
     try p.set("place", .{ .one_of = 1 });
-    try expect.equal(cairn.Why.next_step, try p.quests.why(a, i, over));
+    try expect.equal(@as(cairn.Why, .next_step), try p.quests.why(a, i, over));
     _ = try p.quests.step();
-    try expect.equal(cairn.Why.reached, try p.quests.why(a, i, over));
+    try expect.equal(@as(cairn.Why, .reached), try p.quests.why(a, i, over));
 }
 
 test "what a stage waits for is written with the quest's own names, its roles, what it counts and what the game answers" {
@@ -2391,7 +2393,7 @@ test "what a stage waits for is written with the quest's own names, its roles, w
     defer arena.deinit();
     const a = arena.allocator();
     const i = try p.quests.start(p.quest("job").quest, &.{.{ .ref = 41 }});
-    try expect.equal(cairn.Why.next_step, try p.quests.why(a, i, p.stage("job", "taken")));
+    try expect.equal(@as(cairn.Why, .next_step), try p.quests.why(a, i, p.stage("job", "taken")));
     _ = try p.quests.step();
     try p.set("day", .{ .int = 2 });
     try p.set("gold", .{ .int = 3 });
@@ -2405,7 +2407,7 @@ test "what a stage waits for is written with the quest's own names, its roles, w
         .{ 1, "gold - (day + swept) != 0", .{ 0, 0 } },
     });
     try waitsFor(try p.quests.why(a, i, p.stage("job", "orphaned")), &.{ .{ 0, "all", null }, .{ 1, "dead(giver)", null }, .{ 1, "met", null } });
-    try expect.equal(cairn.Why.giving_up, try p.quests.why(a, i, p.stage("job", "quit")));
+    try expect.equal(@as(cairn.Why, .giving_up), try p.quests.why(a, i, p.stage("job", "quit")));
     _ = try p.quests.giveUp(i);
     try expect.equal(cairn.Why{ .over = .given_up }, try p.quests.why(a, i, p.stage("job", "paid")));
 }
