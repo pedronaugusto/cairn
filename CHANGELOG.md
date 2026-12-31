@@ -4,6 +4,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Changed
+
+- Developed on preflight 0.28.0.
+
 ## [0.3.0] - 2026-12-29
 
 ### Breaking
