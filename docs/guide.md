@@ -17,7 +17,7 @@ Without [bay](https://github.com/pedronaugusto/bay):
 
 ```text
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
-zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.3.1"
 ```
 
 The story stands on riverrun too, and it must be the same one: two different ones are refused when the game is built.

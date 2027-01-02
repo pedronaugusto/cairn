@@ -42,7 +42,7 @@ Without [bay](https://github.com/pedronaugusto/bay):
 
 ```sh
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
-zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.3.1"
 ```
 
 The runtime is the `cairn` module, on aegis and riverrun. A story's build lists `cairn.package` in its vocabulary and
