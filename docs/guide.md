@@ -9,7 +9,14 @@ the last ferry leaves in the evening. `zig build run` there plays it. What a wri
 cairn stands on riverrun, each at this release:
 
 ```text
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.0"
+bay add https://github.com/pedronaugusto/riverrun
+bay add https://github.com/pedronaugusto/cairn
+```
+
+Without [bay](https://github.com/pedronaugusto/bay):
+
+```text
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
 zig fetch --save "git+https://github.com/pedronaugusto/cairn#v0.3.0"
 ```
 
