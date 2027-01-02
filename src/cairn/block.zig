@@ -15,6 +15,9 @@
 const std = @import("std");
 const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
+const saved = @import("riverrun").saved;
+const Reader = saved.Reader;
+const Writer = saved.Writer;
 
 /// The block's name in a compiled story.
 pub const name = "cairn";
@@ -175,108 +178,110 @@ pub const StageRef = packed struct(u32) { stage: u8, quest: u24 };
 pub fn write(gpa: std.mem.Allocator, p: Plan) error{OutOfMemory}![]u8 {
     aegis.assert.invariant(p.quests.len <= max_quests, "a plan holds at most max_quests quests, as the compiler builds it");
     aegis.assert.invariant(p.calls.len <= max_calls, "a plan holds at most max_calls calls, as the compiler builds it");
-    var w: Writer = .{ .gpa = gpa };
-    errdefer w.out.deinit(gpa);
-    try w.int(u32, @intCast(p.quests.len)); // safe: asserted above
-    for (p.quests) |q| try w.quest(q);
-    try w.int(u32, @intCast(p.calls.len)); // safe: asserted above
-    for (p.calls) |c| try w.call(c);
-    aegis.assert.invariant(p.readers.stages.len <= max_reads, "a plan holds at most max_reads stage readers, as the compiler builds it");
-    try w.int(u32, @intCast(p.readers.starts.len)); // safe: one more than the story's facts
-    for (p.readers.starts) |s| try w.int(u32, s);
-    try w.int(u32, @intCast(p.readers.stages.len)); // safe: asserted above
-    for (p.readers.stages) |s| try w.int(u32, @bitCast(s));
-    return w.out.toOwnedSlice(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    writePlan(.{ .out = &out.writer }, p) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+    };
+    return out.toOwnedSlice();
 }
 
-const Writer = struct {
-    gpa: std.mem.Allocator,
-    out: std.ArrayList(u8) = .empty,
+fn writePlan(w: Writer, p: Plan) std.Io.Writer.Error!void {
+    try w.count(u32, p.quests.len);
+    for (p.quests) |q| try writeQuest(w, q);
+    try w.count(u32, p.calls.len);
+    for (p.calls) |c| try writeCall(w, c);
+    aegis.assert.invariant(p.readers.stages.len <= max_reads, "a plan holds at most max_reads stage readers, as the compiler builds it");
+    try w.count(u32, p.readers.starts.len);
+    for (p.readers.starts) |s| try w.int(u32, s);
+    try w.count(u32, p.readers.stages.len);
+    for (p.readers.stages) |s| try w.int(u32, @bitCast(s));
+}
 
-    fn int(w: *Writer, comptime T: type, v: T) error{OutOfMemory}!void {
-        var buf: [@sizeOf(T)]u8 = undefined;
-        std.mem.writeInt(T, &buf, v, .little);
-        try w.out.appendSlice(w.gpa, &buf);
-    }
+fn writeQuest(w: Writer, q: Quest) std.Io.Writer.Error!void {
+    aegis.assert.invariant(q.roles.len <= max_roles, "a quest holds at most max_roles roles");
+    aegis.assert.invariant(q.stages.len <= max_stages, "a quest holds at most max_stages stages");
+    try w.int(u32, q.section);
+    try w.int(u8, @as(u8, @intFromBool(q.repeat)) | (@as(u8, @intFromBool(q.starts_itself)) << 1));
+    try w.int(u16, q.status);
+    try w.int(u16, q.current);
+    try w.int(u16, q.count);
+    try w.count(u8, q.roles.len);
+    for (q.roles) |r| try w.int(u16, r);
+    try w.count(u16, q.stages.len);
+    for (q.stages) |s| try writeStage(w, s);
+    try w.count(u16, q.fresh.len);
+    for (q.fresh) |f| try w.int(u16, f);
+}
 
-    fn quest(w: *Writer, q: Quest) error{OutOfMemory}!void {
-        aegis.assert.invariant(q.roles.len <= max_roles, "a quest holds at most max_roles roles");
-        aegis.assert.invariant(q.stages.len <= max_stages, "a quest holds at most max_stages stages");
-        try w.int(u32, q.section);
-        try w.int(u8, @as(u8, @intFromBool(q.repeat)) | (@as(u8, @intFromBool(q.starts_itself)) << 1));
-        try w.int(u16, q.status);
-        try w.int(u16, q.current);
-        try w.int(u16, q.count);
-        try w.int(u8, @intCast(q.roles.len)); // safe: asserted above
-        for (q.roles) |r| try w.int(u16, r);
-        try w.int(u16, @intCast(q.stages.len)); // safe: asserted above
-        for (q.stages) |s| try w.stage(s);
-        aegis.assert.invariant(q.fresh.len <= std.math.maxInt(u16), "a quest has at most as many facts as a story");
-        try w.int(u16, @intCast(q.fresh.len)); // safe: asserted above
-        for (q.fresh) |f| try w.int(u16, f);
+fn writeStage(w: Writer, s: Stage) std.Io.Writer.Error!void {
+    try w.int(u32, s.section);
+    try w.int(u16, s.fact);
+    try w.int(u32, s.when.start);
+    try w.int(u32, s.when.len);
+    try w.int(u8, @backingInt(s.kind));
+    try w.int(u8, @as(u8, @intFromBool(s.live)) | (@as(u8, @intFromBool(s.optional)) << 1) | (@as(u8, @intFromBool(s.inherited)) << 2));
+    try writeList(w, u8, s.after);
+    aegis.assert.invariant(s.active.len <= max_keys and s.keeps.len <= max_keys, "a stage names at most max_keys keys, as the compiler builds it");
+    try writeList(w, u32, s.active);
+    try writeList(w, u32, s.keeps);
+    aegis.assert.invariant(s.roles.len <= max_roles, "a stage names at most max_roles roles");
+    try w.count(u8, s.roles.len);
+    for (s.roles) |r| {
+        try w.int(u16, r.fact);
+        try w.int(u8, r.role);
     }
+}
 
-    fn stage(w: *Writer, s: Stage) error{OutOfMemory}!void {
-        try w.int(u32, s.section);
-        try w.int(u16, s.fact);
-        try w.int(u32, s.when.start);
-        try w.int(u32, s.when.len);
-        try w.int(u8, @backingInt(s.kind));
-        try w.int(u8, @as(u8, @intFromBool(s.live)) | (@as(u8, @intFromBool(s.optional)) << 1) | (@as(u8, @intFromBool(s.inherited)) << 2));
-        try w.list(u8, s.after);
-        aegis.assert.invariant(s.active.len <= max_keys and s.keeps.len <= max_keys, "a stage names at most max_keys keys, as the compiler builds it");
-        try w.list(u32, s.active);
-        try w.list(u32, s.keeps);
-        aegis.assert.invariant(s.roles.len <= max_roles, "a stage names at most max_roles roles");
-        try w.int(u8, @intCast(s.roles.len)); // safe: asserted above
-        for (s.roles) |r| {
-            try w.int(u16, r.fact);
-            try w.int(u8, r.role);
-        }
-    }
+fn writeList(w: Writer, comptime T: type, items: []const T) std.Io.Writer.Error!void {
+    try w.count(u8, items.len);
+    for (items) |v| try w.int(T, v);
+}
 
-    fn list(w: *Writer, comptime T: type, items: []const T) error{OutOfMemory}!void {
-        aegis.assert.invariant(items.len <= std.math.maxInt(u8), "a list fits its u8 length");
-        try w.int(u8, @intCast(items.len)); // safe: asserted above
-        for (items) |v| try w.int(T, v);
+fn writeCall(w: Writer, c: Call) std.Io.Writer.Error!void {
+    switch (c) {
+        .none => try w.int(u8, 0),
+        .since => |s| {
+            try w.int(u8, 1);
+            try w.int(u32, s.quest);
+            try w.int(u8, s.stage);
+            try w.int(u16, s.fact);
+            try w.int(u16, s.record);
+        },
+        .before => |b| {
+            try w.int(u8, 2);
+            try w.int(u32, b.quest);
+            try w.int(u8, b.a);
+            try w.int(u8, b.b);
+            try w.int(u16, b.latch);
+        },
+        .reached => |x| {
+            try w.int(u8, 3);
+            try w.int(u32, x.quest);
+            try w.int(u8, x.stage);
+        },
     }
-
-    fn call(w: *Writer, c: Call) error{OutOfMemory}!void {
-        switch (c) {
-            .none => try w.int(u8, 0),
-            .since => |s| {
-                try w.int(u8, 1);
-                try w.int(u32, s.quest);
-                try w.int(u8, s.stage);
-                try w.int(u16, s.fact);
-                try w.int(u16, s.record);
-            },
-            .before => |b| {
-                try w.int(u8, 2);
-                try w.int(u32, b.quest);
-                try w.int(u8, b.a);
-                try w.int(u8, b.b);
-                try w.int(u16, b.latch);
-            },
-            .reached => |x| {
-                try w.int(u8, 3);
-                try w.int(u32, x.quest);
-                try w.int(u8, x.stage);
-            },
-        }
-    }
-};
+}
 
 // ---------------------------------------------------------------- reading
+
+const ReadError = Error || Reader.Error;
 
 /// The plan in `bytes`, its lists on `arena`. Every index within the block is checked; what it names of the
 /// story is the loader's to check against the story.
 pub fn read(arena: std.mem.Allocator, bytes: []const u8) Error!Plan {
     var r: Reader = .{ .bytes = bytes };
+    return readPlan(&r, arena) catch |err| switch (err) {
+        error.TooShort, error.TooMany => error.Malformed,
+        else => |e| e,
+    };
+}
+
+fn readPlan(r: *Reader, arena: std.mem.Allocator) ReadError!Plan {
     const quests = try arena.alloc(Quest, try r.count(u32, max_quests, quest_bytes));
-    for (quests) |*q| q.* = try r.quest(arena);
+    for (quests) |*q| q.* = try readQuest(r, arena);
     const calls = try arena.alloc(Call, try r.count(u32, max_calls, 1));
-    for (calls) |*c| c.* = try r.call(quests);
+    for (calls) |*c| c.* = try readCall(r, quests);
     const starts = try arena.alloc(u32, try r.count(u32, std.math.maxInt(u16) + 2, 4));
     for (starts) |*s| s.* = try r.int(u32);
     const stages = try arena.alloc(StageRef, try r.count(u32, max_reads, 4));
@@ -291,7 +296,7 @@ pub fn read(arena: std.mem.Allocator, bytes: []const u8) Error!Plan {
         at = s;
     }
     if (starts.len > 0 and at != stages.len) return error.Malformed;
-    if (r.i != bytes.len) return error.Malformed;
+    if (r.left() != 0) return error.Malformed;
     return .{ .quests = quests, .calls = calls, .readers = .{ .starts = starts, .stages = stages } };
 }
 
@@ -300,99 +305,80 @@ pub fn read(arena: std.mem.Allocator, bytes: []const u8) Error!Plan {
 const quest_bytes = 16;
 const stage_bytes = 20;
 
-const Reader = struct {
-    bytes: []const u8,
-    i: usize = 0,
+fn readQuest(r: *Reader, arena: std.mem.Allocator) ReadError!Quest {
+    const section = try r.int(u32);
+    const flags = try r.int(u8);
+    if (flags > 0b11) return error.Malformed;
+    var q: Quest = .{ .section = section, .repeat = flags & 1 != 0, .starts_itself = flags & 2 != 0, .status = try r.int(u16), .current = try r.int(u16), .count = try r.int(u16), .roles = &.{}, .stages = &.{} };
+    const roles = try arena.alloc(u16, try r.count(u8, max_roles, 2));
+    for (roles) |*f| f.* = try r.int(u16);
+    const stages = try arena.alloc(Stage, try r.count(u16, max_stages, stage_bytes));
+    for (stages) |*s| s.* = try readStage(r, arena, roles.len);
+    for (stages) |s| for (s.after) |a| if (a >= stages.len) return error.Malformed;
+    if (keysOver(stages)) return error.Malformed;
+    const fresh = try arena.alloc(u16, try r.count(u16, std.math.maxInt(u16), 2));
+    for (fresh) |*f| f.* = try r.int(u16);
+    q.fresh = fresh;
+    q.roles = roles;
+    q.stages = stages;
+    return q;
+}
 
-    fn int(r: *Reader, comptime T: type) Error!T {
-        if (r.bytes.len - r.i < @sizeOf(T)) return error.Malformed;
-        const v = std.mem.readInt(T, r.bytes[r.i..][0..@sizeOf(T)], .little);
-        r.i += @sizeOf(T);
-        return v;
+fn readStage(r: *Reader, arena: std.mem.Allocator, roles: usize) ReadError!Stage {
+    var s: Stage = .{ .section = try r.int(u32), .fact = try r.int(u16), .when = .{ .start = try r.int(u32), .len = try r.int(u32) }, .kind = .stage };
+    s.kind = std.enums.fromInt(Kind, try r.int(u8)) orelse return error.Malformed;
+    const flags = try r.int(u8);
+    if (flags > 0b111) return error.Malformed;
+    s.live = flags & 1 != 0;
+    s.optional = flags & 2 != 0;
+    s.inherited = flags & 4 != 0;
+    s.after = try readList(r, arena, u8, std.math.maxInt(u8));
+    s.active = try readList(r, arena, u32, max_keys);
+    s.keeps = try readList(r, arena, u32, max_keys);
+    const reads = try arena.alloc(RoleRead, try r.count(u8, max_roles, 3));
+    for (reads) |*x| {
+        x.* = .{ .fact = try r.int(u16), .role = try r.int(u8) };
+        if (x.role >= roles) return error.Malformed;
     }
+    s.roles = reads;
+    return s;
+}
 
-    // A count of records of at least `each` bytes, no more than `bound` and than the bytes left could hold.
-    fn count(r: *Reader, comptime T: type, bound: usize, each: usize) Error!usize {
-        const n = try r.int(T);
-        if (n > bound or n * each > r.bytes.len - r.i) return error.Malformed;
-        return n;
-    }
+// Whether a quest's stages name more than max_keys keys in `active` and `keeps` together.
+fn keysOver(stages: []const Stage) bool {
+    var seen: [max_keys]u32 = undefined;
+    var n: usize = 0;
+    for (stages) |st| for ([_][]const u32{ st.active, st.keeps }) |keys| for (keys) |key| {
+        if (std.mem.findScalar(u32, seen[0..n], key) != null) continue;
+        if (n == max_keys) return true;
+        seen[n] = key;
+        n += 1;
+    };
+    return false;
+}
 
-    fn quest(r: *Reader, arena: std.mem.Allocator) Error!Quest {
-        const section = try r.int(u32);
-        const flags = try r.int(u8);
-        if (flags > 0b11) return error.Malformed;
-        var q: Quest = .{ .section = section, .repeat = flags & 1 != 0, .starts_itself = flags & 2 != 0, .status = try r.int(u16), .current = try r.int(u16), .count = try r.int(u16), .roles = &.{}, .stages = &.{} };
-        const roles = try arena.alloc(u16, try r.count(u8, max_roles, 2));
-        for (roles) |*f| f.* = try r.int(u16);
-        const stages = try arena.alloc(Stage, try r.count(u16, max_stages, stage_bytes));
-        for (stages) |*s| s.* = try r.stage(arena, roles.len);
-        for (stages) |s| for (s.after) |a| if (a >= stages.len) return error.Malformed;
-        if (keysOver(stages)) return error.Malformed;
-        const fresh = try arena.alloc(u16, try r.count(u16, std.math.maxInt(u16), 2));
-        for (fresh) |*f| f.* = try r.int(u16);
-        q.fresh = fresh;
-        q.roles = roles;
-        q.stages = stages;
-        return q;
-    }
+fn readList(r: *Reader, arena: std.mem.Allocator, comptime T: type, bound: usize) ReadError![]const T {
+    const out = try arena.alloc(T, try r.count(u8, bound, @sizeOf(T)));
+    for (out) |*v| v.* = try r.int(T);
+    return out;
+}
 
-    fn stage(r: *Reader, arena: std.mem.Allocator, roles: usize) Error!Stage {
-        var s: Stage = .{ .section = try r.int(u32), .fact = try r.int(u16), .when = .{ .start = try r.int(u32), .len = try r.int(u32) }, .kind = .stage };
-        s.kind = std.enums.fromInt(Kind, try r.int(u8)) orelse return error.Malformed;
-        const flags = try r.int(u8);
-        if (flags > 0b111) return error.Malformed;
-        s.live = flags & 1 != 0;
-        s.optional = flags & 2 != 0;
-        s.inherited = flags & 4 != 0;
-        s.after = try r.list(arena, u8, std.math.maxInt(u8));
-        s.active = try r.list(arena, u32, max_keys);
-        s.keeps = try r.list(arena, u32, max_keys);
-        const reads = try arena.alloc(RoleRead, try r.count(u8, max_roles, 3));
-        for (reads) |*x| {
-            x.* = .{ .fact = try r.int(u16), .role = try r.int(u8) };
-            if (x.role >= roles) return error.Malformed;
-        }
-        s.roles = reads;
-        return s;
+fn readCall(r: *Reader, quests: []const Quest) ReadError!Call {
+    const c: Call = switch (try r.int(u8)) {
+        0 => .none,
+        1 => .{ .since = .{ .quest = try r.int(u32), .stage = try r.int(u8), .fact = try r.int(u16), .record = try r.int(u16) } },
+        2 => .{ .before = .{ .quest = try r.int(u32), .a = try r.int(u8), .b = try r.int(u8), .latch = try r.int(u16) } },
+        3 => .{ .reached = .{ .quest = try r.int(u32), .stage = try r.int(u8) } },
+        else => return error.Malformed,
+    };
+    switch (c) {
+        .none => {},
+        .since => |s| if (s.quest >= quests.len or s.stage >= quests[s.quest].stages.len) return error.Malformed,
+        .before => |b| if (b.quest >= quests.len or b.a >= quests[b.quest].stages.len or b.b >= quests[b.quest].stages.len) return error.Malformed,
+        .reached => |x| if (x.quest >= quests.len or x.stage >= quests[x.quest].stages.len) return error.Malformed,
     }
-
-    // Whether a quest's stages name more than max_keys keys in `active` and `keeps` together.
-    fn keysOver(stages: []const Stage) bool {
-        var seen: [max_keys]u32 = undefined;
-        var n: usize = 0;
-        for (stages) |st| for ([_][]const u32{ st.active, st.keeps }) |keys| for (keys) |key| {
-            if (std.mem.findScalar(u32, seen[0..n], key) != null) continue;
-            if (n == max_keys) return true;
-            seen[n] = key;
-            n += 1;
-        };
-        return false;
-    }
-
-    fn list(r: *Reader, arena: std.mem.Allocator, comptime T: type, bound: usize) Error![]const T {
-        const out = try arena.alloc(T, try r.count(u8, bound, @sizeOf(T)));
-        for (out) |*v| v.* = try r.int(T);
-        return out;
-    }
-
-    fn call(r: *Reader, quests: []const Quest) Error!Call {
-        const c: Call = switch (try r.int(u8)) {
-            0 => .none,
-            1 => .{ .since = .{ .quest = try r.int(u32), .stage = try r.int(u8), .fact = try r.int(u16), .record = try r.int(u16) } },
-            2 => .{ .before = .{ .quest = try r.int(u32), .a = try r.int(u8), .b = try r.int(u8), .latch = try r.int(u16) } },
-            3 => .{ .reached = .{ .quest = try r.int(u32), .stage = try r.int(u8) } },
-            else => return error.Malformed,
-        };
-        switch (c) {
-            .none => {},
-            .since => |s| if (s.quest >= quests.len or s.stage >= quests[s.quest].stages.len) return error.Malformed,
-            .before => |b| if (b.quest >= quests.len or b.a >= quests[b.quest].stages.len or b.b >= quests[b.quest].stages.len) return error.Malformed,
-            .reached => |x| if (x.quest >= quests.len or x.stage >= quests[x.quest].stages.len) return error.Malformed,
-        }
-        return c;
-    }
-};
+    return c;
+}
 
 test "what a `since` counts from reads back from its record, which never says it was not taken" {
     for ([_]i64{ std.math.minInt(i64) + 1, -2, -1, 0, 1, 2, std.math.maxInt(i64) }) |value| {
@@ -458,4 +444,16 @@ test "any bytes are read or refused, never crash" {
             };
         }
     }.one, .{});
+}
+
+test "a record's fewest bytes are what its smallest takes" {
+    try expect.equal(@as(usize, quest_bytes), try lengthOf(writeQuest, Quest{ .section = 0, .repeat = false, .starts_itself = false, .status = 0, .current = 0, .roles = &.{}, .stages = &.{} }));
+    try expect.equal(@as(usize, stage_bytes), try lengthOf(writeStage, Stage{ .section = 0, .fact = 0, .when = .{ .start = 0, .len = 0 }, .kind = .stage }));
+}
+
+fn lengthOf(comptime writeOne: anytype, record: anytype) !usize {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try writeOne(.{ .out = &out.writer }, record);
+    return out.written().len;
 }

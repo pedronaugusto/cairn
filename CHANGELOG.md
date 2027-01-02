@@ -6,7 +6,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
-- Developed on preflight 0.28.0.
+- Pins riverrun 0.3.1 and tide 0.3.1.
+- Developed on preflight 0.29.0.
 
 ## [0.3.0] - 2026-12-29
 

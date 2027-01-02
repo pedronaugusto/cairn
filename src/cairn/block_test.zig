@@ -120,3 +120,40 @@ test "any bytes read to a plan or Malformed, and a block reads whole or not at a
         }
     }.one, .{ .cases = 3000, .seed = 0xca2 });
 }
+
+/// A plan with a record of every kind.
+const every_record: block.Plan = .{
+    .quests = &.{
+        .{ .section = 3, .repeat = true, .starts_itself = false, .status = 13, .current = 14, .count = 15, .roles = &.{ 9, 8 }, .stages = &.{
+            .{ .section = 4, .fact = 10, .when = .{ .start = 3, .len = 1 }, .kind = .stage, .live = true },
+            .{ .section = 5, .fact = 11, .when = .{ .start = 4, .len = 3 }, .kind = .objective, .optional = true, .after = &.{0}, .active = &.{ 2, 7 }, .roles = &.{.{ .fact = 9, .role = 1 }} },
+            .{ .section = 6, .fact = 12, .when = .{ .start = 7, .len = 2 }, .kind = .outcome, .after = &.{ 0, 1 }, .keeps = &.{1} },
+            .{ .section = 8, .fact = 19, .when = .{ .start = 9, .len = 2 }, .kind = .fails, .inherited = true },
+            .{ .section = 7, .fact = 18, .when = .{ .start = 0, .len = 0 }, .kind = .given_up },
+        }, .fresh = &.{ 10, 11 } },
+        .{ .section = 20, .repeat = false, .starts_itself = true, .status = 21, .current = 22, .roles = &.{}, .stages = &.{} },
+    },
+    .calls = &.{ .none, .{ .since = .{ .quest = 0, .stage = 0, .fact = 2, .record = 16 } }, .{ .before = .{ .quest = 0, .a = 1, .b = 2, .latch = 17 } }, .{ .reached = .{ .quest = 0, .stage = 2 } } },
+    .readers = .{ .starts = &.{ 0, 0, 1, 2 }, .stages = &.{ .{ .quest = 0, .stage = 1 }, .{ .quest = 0, .stage = 2 } } },
+};
+
+test "a block is written as 0.3.0 wrote it, and what 0.3.0 wrote is read" {
+    const written = @embedFile("testdata/block-0.3.0.bin");
+    const bytes = try block.write(testing.allocator, every_record);
+    defer testing.allocator.free(bytes);
+    try expect.equalSlices(u8, written, bytes);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try expect.equalDeep(every_record, try block.read(arena.allocator(), written));
+}
+
+test "a count the bytes could not hold is refused before memory is reserved for it" {
+    var none: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
+    // the quests, the calls, the starts and the stages that read, each as many as a block holds
+    for ([_][]const u8{
+        "\x00\x00\x10\x00",
+        "\x00\x00\x00\x00" ++ "\x00\x00\x10\x00",
+        "\x00\x00\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x01\x00\x01\x00",
+        "\x00\x00\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x00\x00\x00\x01",
+    }) |bytes| try expect.failure(error.Malformed, block.read(none.allocator(), bytes));
+}
